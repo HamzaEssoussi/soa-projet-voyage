@@ -1,0 +1,64 @@
+services:
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: soa-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-soa}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-soa}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-soa}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  hotel-service:
+    build: ./hotel-service
+    container_name: soa-hotel
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/hotel_db
+      DB_USER: ${POSTGRES_USER:-soa}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
+    ports:
+      - "8082:8082"
+
+  # ------------------------------------------------------------------
+  # À DÉCOMMENTER par le binôme responsable, une fois son dossier prêt
+  # (copier le Dockerfile du hotel-service et adapter port/base).
+  # ------------------------------------------------------------------
+  # paiement-service:
+  #   build: ./paiement-service
+  #   container_name: soa-paiement
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+  #   environment:
+  #     DB_URL: jdbc:postgresql://postgres:5432/paiement_db
+  #     DB_USER: ${POSTGRES_USER:-soa}
+  #     DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
+  #   ports:
+  #     - "8081:8081"
+  #
+  # vols-service:
+  #   build: ./vols-service
+  #   container_name: soa-vols
+  #   depends_on:
+  #     postgres:
+  #       condition: service_healthy
+  #   environment:
+  #     DB_URL: jdbc:postgresql://postgres:5432/vols_db
+  #     DB_USER: ${POSTGRES_USER:-soa}
+  #     DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
+  #   ports:
+  #     - "8083:8083"
+
+volumes:
+  pgdata:
