@@ -2,17 +2,17 @@
 
 Architecture **microservices REST** : trois services indépendants, chacun avec sa propre base PostgreSQL, qui seront composés dans le projet commun (réservation vol + hôtel + paiement).
 
-| Service | Rôle | Port | Base | Statut |
+| Service | Rôle | Port | Base |
 |---|---|---|---|---|
-| `paiement-service` | Comptes (numéro, solde), débit / crédit | 8081 | `paiement_db` | 🔲 à faire |
-| `hotel-service` | Chambres (type, capacité, nombre dispo) | 8082 | `hotel_db` | ✅ fait |
-| `vols-service` | Vols (numéro, sièges dispo) | 8083 | `vols_db` | 🔲 à faire |
+| `paiement-service` | Comptes (numéro, solde), débit / crédit | 8081 | `paiement_db`  |
+| `hotel-service` | Chambres (type, capacité, nombre dispo) | 8082 | `hotel_db` |
+| `vols-service` | Vols (numéro, sièges dispo) | 8083 | `vols_db` |
 
 ## Architecture
 
 ```
                      ┌──────────────────────────┐
-   Client / Postman  │   (projet commun plus    │
+   Client /          │   (projet commun plus    │
    / Swagger UI ───▶ │    tard : orchestrateur) │
                      └────────────┬─────────────┘
               REST / JSON         │
@@ -46,7 +46,7 @@ soa-projet-voyage/
 │   └── init-databases.sql     ← crée les 3 bases au 1er démarrage
 ├── docs/
 │   └── API-CONTRACT.md        ← contrat d'API (endpoints, codes d'erreur)
-├── hotel-service/             ← ✅ service complet (modèle à copier)
+├── hotel-service/             ← ✅ service complet 
 │   ├── pom.xml
 │   ├── Dockerfile
 │   └── src/
