@@ -3,7 +3,7 @@
 Architecture **microservices REST** : trois services indépendants, chacun avec sa propre base PostgreSQL, qui seront composés dans le projet commun (réservation vol + hôtel + paiement).
 
 | Service | Rôle | Port | Base |
-|---|---|---|---|---|
+|---|---|---|---|
 | `paiement-service` | Comptes (numéro, solde), débit / crédit | 8081 | `paiement_db`  |
 | `hotel-service` | Chambres (type, capacité, nombre dispo) | 8082 | `hotel_db` |
 | `vols-service` | Vols (numéro, sièges dispo) | 8083 | `vols_db` |
