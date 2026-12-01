@@ -7,6 +7,7 @@ Architecture **microservices REST** : trois services indépendants, chacun avec 
 | `paiement-service` | Comptes (numéro, solde), débit / crédit | 8081 | `paiement_db`  |
 | `hotel-service` | Chambres (type, capacité, nombre dispo) | 8082 | `hotel_db` |
 | `vols-service` | Vols (numéro, sièges dispo) | 8083 | `vols_db` |
+| `hotel-service-v2` | Hôtel V2 : chambres + réservations (ressource), comparée à la V1 ([README](hotel-service-v2/README.md)) | 8084 | `hotel_v2_db` |
 
 ## Architecture
 

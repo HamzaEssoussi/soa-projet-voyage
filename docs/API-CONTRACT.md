@@ -48,6 +48,29 @@ Ressource `Chambre` : `{ "id": 1, "type": "DOUBLE", "capacite": 2, "nombreDispo"
 
 ---
 
+## Service Hôtel V2 (8084, base `hotel_v2_db`) ✅ implémenté
+
+Deuxième version du service Hôtel (comparaison V1 / V2 : voir [`hotel-service-v2/README.md`](../hotel-service-v2/README.md)).
+La réservation devient une ressource : plus de verbe dans l'URI.
+
+Ressource `Chambre` : `{ "id": 2, "type": "DOUBLE", "capacite": 2, "prix": 120.0, "nombreTotal": 8, "nombreDispo": 6 }`
+Ressource `Reservation` : `{ "id": 1, "chambreId": 2, "nombre": 2, "client": "Ali", "montant": 240.0, "dateReservation": "..." }`
+
+| Méthode | URL | Description | Réponses |
+|---|---|---|---|
+| GET | `/api/v2/chambres` | Liste (filtres `?type=DOUBLE`, `?disponible=true`) | 200 |
+| GET | `/api/v2/chambres/{id}` | Détail | 200, 404 |
+| POST | `/api/v2/chambres` | Créer | 201, 400 |
+| PUT | `/api/v2/chambres/{id}` | Modifier | 200, 400, 404, 409 |
+| DELETE | `/api/v2/chambres/{id}` | Supprimer | 204, 404, 409 (réservations existantes) |
+| GET | `/api/v2/chambres/{id}/reservations` | Réservations de la chambre | 200, 404 |
+| GET | `/api/v2/reservations` | Liste (filtre `?client=`) | 200 |
+| GET | `/api/v2/reservations/{id}` | Détail | 200, 404 |
+| POST | `/api/v2/reservations` | Réserver `{"chambreId":2,"nombre":1,"client":"Ali"}` | 201, 400, 404, **409 si stock insuffisant** |
+| DELETE | `/api/v2/reservations/{id}` | Annuler (compensation) | 204, 404 |
+
+---
+
 ## Service Paiement (8081) 🔲 à faire
 
 Ressource `Compte` : `{ "numero": "TN001", "solde": 1500.0 }` (le `numero` est la clé d'accès dans l'URL)
