@@ -30,6 +30,20 @@ services:
     ports:
       - "8082:8082"
 
+  # Hôtel V2 (version améliorée, comparée à la V1) : port et base PRIVÉE distincts
+  hotel-service-v2:
+    build: ./hotel-service-v2
+    container_name: soa-hotel-v2
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/hotel_v2_db
+      DB_USER: ${POSTGRES_USER:-soa}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
+    ports:
+      - "8084:8084"
+
   # ------------------------------------------------------------------
   # À DÉCOMMENTER par le binôme responsable, une fois son dossier prêt
   # (copier le Dockerfile du hotel-service et adapter port/base).
