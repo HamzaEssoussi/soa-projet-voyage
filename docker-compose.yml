@@ -44,35 +44,31 @@ services:
     ports:
       - "8084:8084"
 
-  # ------------------------------------------------------------------
-  # À DÉCOMMENTER par le binôme responsable, une fois son dossier prêt
-  # (copier le Dockerfile du hotel-service et adapter port/base).
-  # ------------------------------------------------------------------
-  # paiement-service:
-  #   build: ./paiement-service
-  #   container_name: soa-paiement
-  #   depends_on:
-  #     postgres:
-  #       condition: service_healthy
-  #   environment:
-  #     DB_URL: jdbc:postgresql://postgres:5432/paiement_db
-  #     DB_USER: ${POSTGRES_USER:-soa}
-  #     DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
-  #   ports:
-  #     - "8081:8081"
-  #
-  # vols-service:
-  #   build: ./vols-service
-  #   container_name: soa-vols
-  #   depends_on:
-  #     postgres:
-  #       condition: service_healthy
-  #   environment:
-  #     DB_URL: jdbc:postgresql://postgres:5432/vols_db
-  #     DB_USER: ${POSTGRES_USER:-soa}
-  #     DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
-  #   ports:
-  #     - "8083:8083"
+  paiement-service:
+    build: ./paiement-service
+    container_name: soa-paiement
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/paiement_db
+      DB_USER: ${POSTGRES_USER:-soa}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
+    ports:
+      - "8081:8081"
+
+  vols-service:
+    build: ./vols-service
+    container_name: soa-vols
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/vols_db
+      DB_USER: ${POSTGRES_USER:-soa}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
+    ports:
+      - "8083:8083"
 
 volumes:
   pgdata:
