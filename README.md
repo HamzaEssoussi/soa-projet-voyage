@@ -110,30 +110,20 @@ selon le barème.
 
 ## Bonnes pratiques appliquées
 
-Les numéros renvoient aux sections du support de cours.
-
-- **Couches séparées** (3.2) : ressource REST, service métier, entité.
-- **Contrat** (2.2, 2.10, 2.11) : ressources nommées, version `/api/v1`, OpenAPI généré.
-- **DTO et validation** (3.3, 3.5) : les demandes de réservation sont des records validés ;
+- **Couches séparées** : ressource REST, service métier, entité.
+- **Contrat**  : ressources nommées, version `/api/v1`, OpenAPI généré.
+- **DTO et validation**: les demandes de réservation sont des records validés ;
   les montants sont calculés par les services, jamais fournis par le client de l'orchestrateur.
-- **Erreurs** (3.6) : format Problem Details (`application/problem+json`), sans détail interne.
-- **Historique conservé** (2.7) : une annulation change un état, elle n'efface rien.
-- **Idempotence** (4.6) : `Idempotency-Key` sur l'orchestrateur ; entre services, des `PUT`
+- **Erreurs** : format Problem Details (`application/problem+json`), sans détail interne.
+- **Historique conservé** : une annulation change un état, elle n'efface rien.
+- **Idempotence**  : `Idempotency-Key` sur l'orchestrateur ; entre services, des `PUT`
   identifiés par la référence de réservation. Une annulation reçue avant la réservation bloque
   la référence. Le remboursement indique un total cumulé, donc jamais de double crédit.
-- **Résilience** (4.2 à 4.4) : délais de connexion et de lecture, retry avec jitter limité aux
+- **Résilience** : délais de connexion et de lecture, retry avec jitter limité aux
   pannes, circuit breaker, bulkhead. Un résultat incertain n'est jamais annoncé comme un succès.
 - **Saga orchestrée avec compensation** : pas de transaction distribuée, aucun verrou de base
   conservé pendant un appel réseau, état enregistré à chaque étape.
 - **Données** : une base par service, schéma versionné (Flyway), contraintes `CHECK`,
   verrous pour la dernière place et le solde, `BigDecimal` pour l'argent, `LocalDate` pour les dates.
-- **Diagnostic** (6.3) : `X-Correlation-ID` propagé et présent dans les logs.
-- **Configuration** (6.4) : URL et mots de passe par variables d'environnement.
-
-## Limites de l'étape 1
-
-- Pas d'authentification ni d'autorisation (chapitre 5) : les annulations par les partenaires
-  et les modifications de catalogue ou de solde sont ouvertes à tous. Ne pas exposer en l'état.
-- Pas d'ETag/`If-Match` ni de pagination.
-- Vol aller simple. Un numéro de vol correspond à une seule date.
-- L'orchestrateur utilise l'hôtel version 1 ; `hotel-service-v2` n'est pas modifié.
+- **Diagnostic**  : `X-Correlation-ID` propagé et présent dans les logs.
+- **Configuration**: URL et mots de passe par variables d'environnement.
