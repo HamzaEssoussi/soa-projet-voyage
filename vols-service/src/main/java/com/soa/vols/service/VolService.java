@@ -2,6 +2,8 @@ package com.soa.vols.service;
 
 import com.soa.vols.model.Reservation;
 import com.soa.vols.model.Vol;
+import com.soa.vols.model.VolId;
+import io.quarkus.hibernate.orm.panache.PanacheQuery;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
@@ -10,26 +12,26 @@ import jakarta.ws.rs.WebApplicationException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.List;
 
 @ApplicationScoped
 public class VolService {
 
     static final ZoneId ZONE = ZoneId.of("Africa/Tunis");
 
-    public List<Vol> lister(LocalDate date) {
-        return date == null ? Vol.list("order by dateDepart, numero") : Vol.list("dateDepart", date);
+    public PanacheQuery<Vol> lister(LocalDate date) {
+        return date == null ? Vol.find("order by dateDepart, numero")
+                : Vol.find("dateDepart = ?1 order by numero", date);
     }
 
-    public Vol trouver(String numero) {
-        return exiger(Vol.findById(numero), numero);
+    public Vol trouver(String numero, LocalDate date) {
+        return exiger(Vol.findById(new VolId(numero, date)), numero, date);
     }
 
     @Transactional
     public Vol creer(Vol vol) {
         verifierDate(vol.dateDepart);
-        if (Vol.findById(vol.numero) != null) {
-            throw erreur(409, "Le vol " + vol.numero + " existe déjà");
+        if (Vol.findById(new VolId(vol.numero, vol.dateDepart)) != null) {
+            throw erreur(409, "Le vol " + vol.numero + " du " + vol.dateDepart + " existe déjà");
         }
         vol.nombreSiegesDispo = vol.nombreSieges;
         vol.annule = false;
@@ -38,29 +40,29 @@ public class VolService {
     }
 
     @Transactional
-    public Vol modifier(String numero, Vol data) {
-        Vol vol = verrouiller(numero);
+    public Vol modifier(String numero, LocalDate date, String origine, String destination,
+                        int nombreSieges, BigDecimal prix, String ifMatch) {
+        Vol vol = verrouiller(numero, date);
+        verifierVersion(ifMatch, vol.etag());
         int reserves = vol.nombreSieges - vol.nombreSiegesDispo;
-        if (!data.dateDepart.equals(vol.dateDepart)) {
-            verifierDate(data.dateDepart);
-            if (reserves > 0) {
-                throw erreur(409, "Date non modifiable : des réservations existent sur ce vol");
-            }
+        if (reserves > 0 && (!vol.origine.equals(origine) || !vol.destination.equals(destination))) {
+            throw erreur(409, "Trajet non modifiable : des réservations existent sur ce vol");
         }
-        if (data.nombreSieges < reserves) {
+        if (nombreSieges < reserves) {
             throw erreur(409, reserves + " siège(s) déjà réservé(s)");
         }
-        vol.dateDepart = data.dateDepart;
-        vol.nombreSieges = data.nombreSieges;
-        vol.nombreSiegesDispo = data.nombreSieges - reserves;
-        vol.prix = data.prix;
+        vol.origine = origine;
+        vol.destination = destination;
+        vol.nombreSieges = nombreSieges;
+        vol.nombreSiegesDispo = nombreSieges - reserves;
+        vol.prix = prix;
         return vol;
     }
 
     @Transactional
-    public void supprimer(String numero) {
-        Vol vol = verrouiller(numero);
-        if (Reservation.count("numeroVol", numero) > 0) {
+    public void supprimer(String numero, LocalDate date) {
+        Vol vol = verrouiller(numero, date);
+        if (Reservation.count("numeroVol = ?1 and dateDepart = ?2", numero, date) > 0) {
             throw erreur(409, "Ce vol a un historique de réservations : annulez-le au lieu de le supprimer");
         }
         vol.delete();
@@ -68,9 +70,9 @@ public class VolService {
 
     /** Annulation du vol par la compagnie : plus aucune réservation n'est acceptée. */
     @Transactional
-    public Vol annulerVol(String numero) {
-        Vol vol = verrouiller(numero);
-        if (vol.dateDepart.isBefore(LocalDate.now(ZONE))) {
+    public Vol annulerVol(String numero, LocalDate date) {
+        Vol vol = verrouiller(numero, date);
+        if (date.isBefore(LocalDate.now(ZONE))) {
             throw erreur(409, "Ce vol est déjà parti");
         }
         vol.annule = true;
@@ -79,8 +81,8 @@ public class VolService {
 
     /** Idempotent : répéter la même référence ne réserve pas deux fois. */
     @Transactional
-    public Reservation reserver(String numero, String reference, LocalDate date, int places) {
-        Vol vol = verrouiller(numero);
+    public Reservation reserver(String numero, LocalDate date, String reference, int places) {
+        Vol vol = verrouiller(numero, date);
         Reservation r = Reservation.findById(reference);
         if (r != null) {
             if (!r.annulee && numero.equals(r.numeroVol) && date.equals(r.dateDepart) && places == r.places) {
@@ -90,10 +92,7 @@ public class VolService {
         }
         verifierDate(date);
         if (vol.annule) {
-            throw erreur(409, "Le vol " + numero + " est annulé");
-        }
-        if (!date.equals(vol.dateDepart)) {
-            throw erreur(409, "Le vol " + numero + " part le " + vol.dateDepart + " et non le " + date);
+            throw erreur(409, "Le vol " + numero + " du " + date + " est annulé");
         }
         if (vol.nombreSiegesDispo < places) {
             throw erreur(409, "Plus assez de places (disponible : " + vol.nombreSiegesDispo + ")");
@@ -119,7 +118,7 @@ public class VolService {
             r.annulee = true;
             r.persist();
         } else if (!r.annulee) {
-            verrouiller(r.numeroVol).nombreSiegesDispo += r.places;
+            verrouiller(r.numeroVol, r.dateDepart).nombreSiegesDispo += r.places;
             r.annulee = true;
         }
         return r;
@@ -131,15 +130,25 @@ public class VolService {
         }
     }
 
-    private static Vol verrouiller(String numero) {
-        return exiger(Vol.findById(numero, LockModeType.PESSIMISTIC_WRITE), numero);
+    private static Vol verrouiller(String numero, LocalDate date) {
+        return exiger(Vol.findById(new VolId(numero, date), LockModeType.PESSIMISTIC_WRITE), numero, date);
     }
 
-    private static Vol exiger(Vol vol, String numero) {
+    private static Vol exiger(Vol vol, String numero, LocalDate date) {
         if (vol == null) {
-            throw erreur(404, "Vol " + numero + " introuvable");
+            throw erreur(404, "Vol " + numero + " du " + date + " introuvable");
         }
         return vol;
+    }
+
+    /** Appelé après le verrou : la comparaison et l'écriture sont donc atomiques. */
+    private static void verifierVersion(String ifMatch, String etag) {
+        if (ifMatch == null || ifMatch.isBlank()) {
+            throw erreur(428, "En-tête If-Match obligatoire : lisez d'abord la ressource pour obtenir son ETag");
+        }
+        if (!ifMatch.equals("\"" + etag + "\"")) {
+            throw erreur(412, "La ressource a changé depuis votre lecture : relisez-la puis recommencez");
+        }
     }
 
     private static WebApplicationException erreur(int statut, String message) {

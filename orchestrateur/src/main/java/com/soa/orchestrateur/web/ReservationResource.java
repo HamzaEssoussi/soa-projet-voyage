@@ -5,7 +5,12 @@ import com.soa.orchestrateur.model.Reservation;
 import com.soa.orchestrateur.model.Statut;
 import com.soa.orchestrateur.service.ReservationService;
 import com.soa.orchestrateur.service.ReservationService.Element;
+import io.quarkus.hibernate.orm.panache.PanacheQuery;
+import io.quarkus.security.ForbiddenException;
+import io.quarkus.security.identity.SecurityIdentity;
+import jakarta.annotation.security.RolesAllowed;
 import jakarta.inject.Inject;
+import org.eclipse.microprofile.config.ConfigProvider;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import jakarta.ws.rs.*;
@@ -15,7 +20,6 @@ import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
 
 import java.net.URI;
 import java.time.LocalDate;
-import java.util.List;
 import java.util.Map;
 
 @Path("/api/v1")
@@ -31,18 +35,27 @@ public class ReservationResource {
             @NotNull(message = "chambreId est obligatoire") Long chambreId,
             @NotNull(message = "dateArrivee est obligatoire") LocalDate dateArrivee,
             @NotNull(message = "dateDepart est obligatoire") LocalDate dateDepart,
-            @Min(1) @Max(5) int chambres) {}
+            @Min(1) @Max(5) int chambres,
+            // facultatifs : aller-retour
+            @Pattern(regexp = "[A-Za-z0-9]{1,10}") String numeroVolRetour,
+            LocalDate dateVolRetour) {}
 
     public record DemandeAnnulation(@NotNull(message = "element : VOL, HOTEL ou TOUT") Element element) {}
 
     @Inject ReservationService service;
+    @Inject SecurityIdentity identite;
 
-    @POST @Path("reservations")
+    @POST @Path("reservations") @RolesAllowed({"CLIENT", "ADMIN"})
     public Response reserver(@HeaderParam("Idempotency-Key") @NotBlank(message = "En-tête Idempotency-Key obligatoire")
-                             @Size(max = 100) String cle,
+                             @Size(max = 64) String cle,
                              @NotNull @Valid DemandeReservation d) {
-        Reservation r = service.reserver(cle, new ReservationService.Demande(d.compte(), d.numeroVol(),
-                d.dateVol(), d.places(), d.chambreId(), d.dateArrivee(), d.dateDepart(), d.chambres()));
+        if (!identite.hasRole("ADMIN") && !d.compte().equals(compteDuClient())) {
+            throw new ForbiddenException("Ce compte ne vous appartient pas");
+        }
+        // La clé est propre à chaque utilisateur : deux clients peuvent choisir la même
+        Reservation r = service.reserver(identite.getPrincipal().getName() + ":" + cle,
+                new ReservationService.Demande(d.compte(), d.numeroVol(), d.dateVol(), d.places(), d.chambreId(),
+                        d.dateArrivee(), d.dateDepart(), d.chambres(), d.numeroVolRetour(), d.dateVolRetour()));
         URI location = URI.create("/api/v1/reservations/" + r.id);
         if (r.statut == Statut.ECHOUEE) {
             return ApiErreurs.probleme(r.codeEchec, r.motifEchec, location.toString());
@@ -54,30 +67,52 @@ public class ReservationResource {
         return Response.created(location).entity(r).build();
     }
 
-    @GET @Path("reservations")
-    public List<Reservation> lister(@QueryParam("compte") String compte) {
-        return service.lister(compte);
+    @GET @Path("reservations") @RolesAllowed({"CLIENT", "ADMIN"})
+    public Response lister(@QueryParam("compte") String compte,
+                           @QueryParam("page") @DefaultValue("0") @Min(0) int page,
+                           @QueryParam("size") @DefaultValue("20") @Min(1) @Max(100) int size) {
+        // Un client ne voit que ses réservations, quel que soit le filtre demandé
+        PanacheQuery<?> q = service.lister(identite.hasRole("ADMIN") ? compte : compteDuClient());
+        long total = q.count();
+        return Response.ok(q.page(page, size).list()).header("X-Total-Count", total)
+                .header("X-Page", page).header("X-Size", size).build();
     }
 
-    @GET @Path("reservations/{id}")
+    @GET @Path("reservations/{id}") @RolesAllowed({"CLIENT", "ADMIN"})
     public Reservation trouver(@PathParam("id") String id) {
-        return service.trouver(id);
+        return autorisee(id);
     }
 
-    @POST @Path("reservations/{id}/annulations")
+    @POST @Path("reservations/{id}/annulations") @RolesAllowed({"CLIENT", "ADMIN"})
     public Response annuler(@PathParam("id") String id, @NotNull @Valid DemandeAnnulation d) {
+        autorisee(id);
         Reservation r = service.annuler(id, d.element());
         return r.statut == Statut.ANNULATION_EN_COURS ? Response.accepted(r).build() : Response.ok(r).build();
     }
 
-    @POST @Path("vols/{numero}/annulation")
-    public Map<String, Integer> volAnnule(@PathParam("numero") String numero) {
-        return Map.of("reservationsConcernees", service.annulationPartenaire(numero, null));
+    @POST @Path("vols/{numero}/{date}/annulation") @RolesAllowed({"PARTENAIRE_VOL", "ADMIN"})
+    public Map<String, Integer> volAnnule(@PathParam("numero") String numero, @PathParam("date") LocalDate date) {
+        return Map.of("reservationsConcernees", service.annulationPartenaire(numero, date, null));
     }
 
-    @POST @Path("chambres/{id}/retrait")
+    @POST @Path("chambres/{id}/retrait") @RolesAllowed({"PARTENAIRE_HOTEL", "ADMIN"})
     public Map<String, Integer> chambreRetiree(@PathParam("id") Long id) {
-        return Map.of("reservationsConcernees", service.annulationPartenaire(null, id));
+        return Map.of("reservationsConcernees", service.annulationPartenaire(null, null, id));
+    }
+
+    /** 404 (et non 403) pour ne pas révéler l'existence de la réservation d'un autre client. */
+    private Reservation autorisee(String id) {
+        Reservation r = service.trouver(id);
+        if (!identite.hasRole("ADMIN") && !r.compte.equals(compteDuClient())) {
+            throw new WebApplicationException("Réservation introuvable", 404);
+        }
+        return r;
+    }
+
+    private String compteDuClient() {
+        return ConfigProvider.getConfig()
+                .getOptionalValue("securite.compte-de." + identite.getPrincipal().getName(), String.class)
+                .orElseThrow(() -> new ForbiddenException("Aucun compte associé à cet utilisateur"));
     }
 
     @ServerExceptionMapper

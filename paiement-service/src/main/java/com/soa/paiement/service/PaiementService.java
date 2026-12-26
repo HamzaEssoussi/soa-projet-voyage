@@ -2,6 +2,7 @@ package com.soa.paiement.service;
 
 import com.soa.paiement.model.Compte;
 import com.soa.paiement.model.Paiement;
+import io.quarkus.hibernate.orm.panache.PanacheQuery;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
@@ -9,13 +10,12 @@ import jakarta.ws.rs.WebApplicationException;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.List;
 
 @ApplicationScoped
 public class PaiementService {
 
-    public List<Compte> lister() {
-        return Compte.list("order by numero");
+    public PanacheQuery<Compte> lister() {
+        return Compte.find("order by numero");
     }
 
     public Compte trouver(String numero) {
@@ -32,8 +32,9 @@ public class PaiementService {
     }
 
     @Transactional
-    public Compte modifier(String numero, Compte data) {
+    public Compte modifier(String numero, Compte data, String ifMatch) {
         Compte compte = verrouiller(numero);
+        verifierVersion(ifMatch, compte.etag());
         compte.solde = data.solde;
         return compte;
     }
@@ -111,6 +112,16 @@ public class PaiementService {
             throw erreur(404, "Compte " + numero + " introuvable");
         }
         return compte;
+    }
+
+    /** Appelé après le verrou : la comparaison et l'écriture sont donc atomiques. */
+    private static void verifierVersion(String ifMatch, String etag) {
+        if (ifMatch == null || ifMatch.isBlank()) {
+            throw erreur(428, "En-tête If-Match obligatoire : lisez d'abord la ressource pour obtenir son ETag");
+        }
+        if (!ifMatch.equals("\"" + etag + "\"")) {
+            throw erreur(412, "La ressource a changé depuis votre lecture : relisez-la puis recommencez");
+        }
     }
 
     private static WebApplicationException erreur(int statut, String message) {

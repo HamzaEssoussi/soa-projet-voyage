@@ -19,6 +19,8 @@ public class Reservation extends PanacheEntityBase {
     public String numeroVol;
     public LocalDate dateVol;
     public int places;
+    public String numeroVolRetour;   // null : aller simple
+    public LocalDate dateVolRetour;
     public Long chambreId;
     public LocalDate dateArrivee;
     public LocalDate dateDepart;

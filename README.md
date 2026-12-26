@@ -1,4 +1,4 @@
-# Projet SOA : réservation de voyage (étape 1)
+# Projet SOA : réservation de voyage
 
 Un orchestrateur compose trois services REST : vols, hôtel (version 1) et paiement.
 Chaque service possède sa propre base PostgreSQL.
@@ -9,53 +9,74 @@ Chaque service possède sa propre base PostgreSQL.
 | paiement-service | 8081 | paiement_db | Comptes, débits, remboursements |
 | hotel-service | 8082 | hotel_db | Chambres et réservations par dates |
 | vols-service | 8083 | vols_db | Vols datés et réservations |
-| hotel-service-v2 | 8084 | hotel_v2_db | Inchangé, prévu pour l'étape 2 |
+| front | 3000 | | Application React de démonstration |
+| hotel-service-v2 | 8084 | hotel_v2_db | Ancienne version non protégée, lancée avec `--profile v2` |
 
 ## Lancer
 
 ```bash
 cp .env.example .env
-docker compose down -v          # obligatoire une fois : le schéma a changé (efface les anciennes données)
+docker compose down -v          # recommandé : repart avec des dates de démonstration fraîches
 docker compose up --build
 ```
 
-Swagger : http://localhost:8080/q/swagger-ui (et de même sur 8081 à 8083).
+Front : http://localhost:3000. Swagger : http://localhost:8080/q/swagger-ui (et 8081 à 8083, bouton *Authorize*).
 Santé : /q/health. Tests : `mvn test` dans chaque dossier (Docker doit tourner).
+Front en développement : `cd front && npm install && npm run dev`.
 
-Les dates de démonstration sont calculées à la création de la base : TU714 part 30 jours
-plus tard, AF342 4 jours plus tard, TU999 (un seul siège) 30 jours plus tard.
-Comptes : TN001 (5000.00) et TN002 (100.00). Chambres : 1 simple, 2 double, 3 suite.
+Données : TU714 (TUN→CDG) dans 30 et 37 jours, retour TU715 dans 35 et 42 jours, AF342 (CDG→TUN)
+dans 4 jours, TU999 (TUN→IST, un seul siège). Chambres : 1 simple, 2 double, 3 suite.
+
+## Sécurité
+
+HTTP Basic avec rôles. Mots de passe de démonstration dans `.env` ; hors démonstration il faut
+HTTPS, des mots de passe forts et de préférence OpenID Connect (Keycloak).
+
+| Utilisateur | Mot de passe | Rôle | Droits |
+|---|---|---|---|
+| client1 | client1-pass | CLIENT | ses réservations (compte TN001, 5000) |
+| client2 | client2-pass | CLIENT | ses réservations (compte TN002, 100) |
+| admin | admin-pass | ADMIN | catalogue, comptes, toutes les réservations |
+| compagnie | compagnie-pass | PARTENAIRE_VOL | annuler un vol (via l'orchestrateur) |
+| hotelier | hotelier-pass | PARTENAIRE_HOTEL | retirer une chambre (via l'orchestrateur) |
+| orchestrateur | service-secret | SERVICE | appels internes entre services |
+
+La consultation des vols et chambres est publique. La réservation d'un autre client répond 404.
 
 ## Essayer
 
-Lire d'abord la date du vol, puis l'utiliser :
-
 ```bash
-curl localhost:8083/api/v1/vols/TU714
-D1=AAAA-MM-JJ      # dateDepart retournée ci-dessus
-D2=AAAA-MM-JJ      # quelques jours après D1
+curl "localhost:8083/api/v1/vols?page=0&size=5"
+D1=AAAA-MM-JJ   # date d'un TU714
+D2=AAAA-MM-JJ   # date d'un TU715 (retour), après D1
 
-curl -i -X POST localhost:8080/api/v1/reservations \
+curl -i -u client1:client1-pass -X POST localhost:8080/api/v1/reservations \
   -H "Content-Type: application/json" -H "Idempotency-Key: voyage-001" \
   -d "{\"compte\":\"TN001\",\"numeroVol\":\"TU714\",\"dateVol\":\"$D1\",\"places\":2,
-       \"chambreId\":2,\"dateArrivee\":\"$D1\",\"dateDepart\":\"$D2\",\"chambres\":1}"
+       \"chambreId\":2,\"dateArrivee\":\"$D1\",\"dateDepart\":\"$D2\",\"chambres\":1,
+       \"numeroVolRetour\":\"TU715\",\"dateVolRetour\":\"$D2\"}"
+# Aller simple : retirer numeroVolRetour et dateVolRetour
 
-# Annuler le vol seul, la chambre seule, ou tout : element = VOL, HOTEL, TOUT
-curl -X POST localhost:8080/api/v1/reservations/{id}/annulations \
-  -H "Content-Type: application/json" -d '{"element":"VOL"}'
+curl -u client1:client1-pass -X POST localhost:8080/api/v1/reservations/{id}/annulations \
+  -H "Content-Type: application/json" -d '{"element":"VOL"}'      # VOL, HOTEL ou TOUT
 
-# Vol annulé par la compagnie / chambre retirée par l'hôtel : remboursement intégral
-curl -X PUT localhost:8083/api/v1/vols/TU714/annulation
-curl -X PUT localhost:8082/api/v1/chambres/2/retrait
+# Annulations par les partenaires : toujours via l'orchestrateur, qui rembourse
+curl -u compagnie:compagnie-pass -X POST localhost:8080/api/v1/vols/TU714/$D1/annulation
+curl -u hotelier:hotelier-pass -X POST localhost:8080/api/v1/chambres/2/retrait
+
+# ETag : lire, puis renvoyer l'ETag reçu dans If-Match
+curl -i localhost:8082/api/v1/chambres/1
+curl -i -u admin:admin-pass -X PUT localhost:8082/api/v1/chambres/1 -H "Content-Type: application/json" \
+  -H 'If-Match: "VALEUR_ETAG"' -d '{"type":"SIMPLE","capacite":1,"nombreTotal":10,"prixNuit":85}'
 ```
 
-Pour voir la compensation : utiliser le compte TN002 (solde insuffisant), ou arrêter un
-service (`docker compose stop paiement-service`) puis le relancer.
+Sans `If-Match` : 428. ETag périmé : 412. `GET` avec `If-None-Match` à jour : 304.
+Listes paginées : `?page=0&size=20` (maximum 100), total dans l'en-tête `X-Total-Count`.
 
 ## Fonctionnement de l'orchestrateur
 
 1. Vérifier les dates, puis enregistrer la réservation (`EN_COURS`).
-2. Réserver le vol, puis l'hôtel, puis débiter le compte.
+2. Réserver le vol aller (puis retour), puis l'hôtel, puis débiter le compte.
 3. En cas d'échec : rembourser, libérer la chambre, libérer le siège.
 4. Si une compensation échoue, l'état reste `ANNULATION_EN_COURS` et une tâche la reprend
    toutes les 15 secondes. Une réservation `EN_COURS` abandonnée depuis 2 minutes est annulée.
@@ -69,9 +90,10 @@ Réponses de `POST /api/v1/reservations` :
 | 201 | Confirmée |
 | 202 | Résultat pas encore définitif, consulter l'URI `Location` |
 | 400 | Format invalide ou `Idempotency-Key` absente |
+| 401 / 403 | Non authentifié / compte d'un autre client ou rôle insuffisant |
 | 404 | Vol, chambre ou compte inconnu |
-| 409 | Plus de place, plus de chambre, solde insuffisant, vol annulé, date différente de celle du vol |
-| 422 | Règle de date ou de capacité non respectée, clé réutilisée pour une autre demande |
+| 409 | Plus de place, plus de chambre, solde insuffisant, vol annulé |
+| 422 | Règle de date, de trajet retour ou de capacité non respectée, clé réutilisée |
 | 503 | Service indisponible, réservation abandonnée et compensée |
 
 ## Règles métier
@@ -82,13 +104,17 @@ Les seuils et taux ci-dessous sont des choix à valider avec l'enseignant
 | Règle | Refus |
 |---|---|
 | Vol dans le passé ou à plus d'un an | 422 |
-| Date demandée différente de la date du vol | 409 |
+| Vol retour qui ne relie pas la destination à l'origine | 422 |
+| Départ de l'hôtel ni le jour du vol retour ni la veille | 422 |
 | Arrivée à l'hôtel avant le vol, ou après le lendemain du vol | 422 |
 | Départ de l'hôtel non postérieur à l'arrivée, ou séjour de plus de 30 nuits | 422 |
 | Personnes au-delà de la capacité des chambres | 422 |
 | Chambre complète sur au moins une nuit de la période | 409 |
 | Annulation après la date du vol ou de l'arrivée | 409 |
-| Changement de la date d'un vol déjà réservé | 409 |
+| Changement du trajet d'un vol déjà réservé | 409 |
+
+L'aller-retour est indivisible : `VOL` annule les deux trajets, et l'annulation d'un trajet par la
+compagnie rembourse les deux. Le barème client se calcule sur la date du vol aller.
 
 Remboursement d'une annulation demandée par le client, calculé séparément pour le vol
 (date du vol) et l'hôtel (date d'arrivée) : 100 % à 7 jours ou plus, 50 % de 2 à 6 jours,
@@ -100,13 +126,13 @@ selon le barème.
 
 | Service | Méthode et URI |
 |---|---|
-| vols | `GET /api/v1/vols?date=`, `GET, PUT, DELETE /api/v1/vols/{numero}`, `POST /api/v1/vols` |
-| vols | `PUT /api/v1/vols/{numero}/reservations/{ref}`, `PUT /api/v1/reservations/{ref}/annulation`, `PUT /api/v1/vols/{numero}/annulation` |
+| vols | `GET /api/v1/vols?date=&page=&size=`, `GET, PUT, DELETE /api/v1/vols/{numero}/{date}`, `POST /api/v1/vols` |
+| vols (interne) | `PUT /api/v1/vols/{numero}/{date}/reservations/{ref}`, `PUT /api/v1/reservations/{ref}/annulation`, `PUT /api/v1/vols/{numero}/{date}/annulation` |
 | hôtel | `GET, POST /api/v1/chambres`, `GET, PUT, DELETE /api/v1/chambres/{id}`, `GET /api/v1/chambres/{id}/disponibilite` |
-| hôtel | `PUT /api/v1/chambres/{id}/reservations/{ref}`, `PUT /api/v1/reservations/{ref}/annulation`, `PUT /api/v1/chambres/{id}/retrait` |
+| hôtel (interne) | `PUT /api/v1/chambres/{id}/reservations/{ref}`, `PUT /api/v1/reservations/{ref}/annulation`, `PUT /api/v1/chambres/{id}/retrait` |
 | paiement | `GET, POST /api/v1/comptes`, `GET, PUT, DELETE /api/v1/comptes/{numero}` |
-| paiement | `GET, PUT /api/v1/paiements/{ref}`, `PUT /api/v1/paiements/{ref}/remboursement` |
-| orchestrateur | `GET, POST /api/v1/reservations`, `GET /api/v1/reservations/{id}`, `POST /api/v1/reservations/{id}/annulations` |
+| paiement (interne) | `GET, PUT /api/v1/paiements/{ref}`, `PUT /api/v1/paiements/{ref}/remboursement` |
+| orchestrateur | `GET, POST /api/v1/reservations`, `GET /api/v1/reservations/{id}`, `POST /api/v1/reservations/{id}/annulations`, `POST /api/v1/vols/{numero}/{date}/annulation`, `POST /api/v1/chambres/{id}/retrait` |
 
 ## Bonnes pratiques appliquées
 
@@ -127,3 +153,8 @@ selon le barème.
   verrous pour la dernière place et le solde, `BigDecimal` pour l'argent, `LocalDate` pour les dates.
 - **Diagnostic**  : `X-Correlation-ID` propagé et présent dans les logs.
 - **Configuration**: URL et mots de passe par variables d'environnement.
+
+## Limites connues
+
+- Pas de catalogue de séjours (destinations, options) ni de calcul de prix avant réservation.
+- Pas de simulation de lenteur chez les partenaires : on arrête un service pour montrer la panne.

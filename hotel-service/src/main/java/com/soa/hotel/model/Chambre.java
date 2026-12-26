@@ -30,4 +30,9 @@ public class Chambre extends PanacheEntityBase {
 
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     public boolean retiree;
+
+    /** Valeur de l'en-tête ETag : change dès que la représentation change. */
+    public String etag() {
+        return Integer.toHexString(java.util.Objects.hash(id, type, capacite, nombreTotal, prixNuit.stripTrailingZeros(), retiree));
+    }
 }
