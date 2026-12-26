@@ -2,6 +2,7 @@ package com.soa.hotel.service;
 
 import com.soa.hotel.model.Chambre;
 import com.soa.hotel.model.Reservation;
+import io.quarkus.hibernate.orm.panache.PanacheQuery;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
@@ -19,8 +20,8 @@ public class ChambreService {
     static final ZoneId ZONE = ZoneId.of("Africa/Tunis");
     static final int NUITS_MAX = 30;
 
-    public List<Chambre> lister() {
-        return Chambre.list("order by id");
+    public PanacheQuery<Chambre> lister() {
+        return Chambre.find("order by id");
     }
 
     public Chambre trouver(Long id) {
@@ -42,8 +43,9 @@ public class ChambreService {
     }
 
     @Transactional
-    public Chambre modifier(Long id, Chambre data) {
+    public Chambre modifier(Long id, Chambre data, String ifMatch) {
         Chambre c = verrouiller(id);
+        verifierVersion(ifMatch, c.etag());
         LocalDate aujourdhui = LocalDate.now(ZONE);
         int pic = occupees(id, aujourdhui, aujourdhui.plusDays(400));
         if (data.nombreTotal < pic) {
@@ -153,6 +155,16 @@ public class ChambreService {
             throw erreur(404, "Chambre " + id + " introuvable");
         }
         return c;
+    }
+
+    /** Appelé après le verrou : la comparaison et l'écriture sont donc atomiques. */
+    private static void verifierVersion(String ifMatch, String etag) {
+        if (ifMatch == null || ifMatch.isBlank()) {
+            throw erreur(428, "En-tête If-Match obligatoire : lisez d'abord la ressource pour obtenir son ETag");
+        }
+        if (!ifMatch.equals("\"" + etag + "\"")) {
+            throw erreur(412, "La ressource a changé depuis votre lecture : relisez-la puis recommencez");
+        }
     }
 
     private static WebApplicationException erreur(int statut, String message) {

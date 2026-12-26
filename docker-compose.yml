@@ -31,6 +31,12 @@ services:
         condition: service_started
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/orchestrateur_db
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin-pass}
+      SERVICE_PASSWORD: ${SERVICE_PASSWORD:-service-secret}
+      CLIENT1_PASSWORD: ${CLIENT1_PASSWORD:-client1-pass}
+      CLIENT2_PASSWORD: ${CLIENT2_PASSWORD:-client2-pass}
+      COMPAGNIE_PASSWORD: ${COMPAGNIE_PASSWORD:-compagnie-pass}
+      HOTELIER_PASSWORD: ${HOTELIER_PASSWORD:-hotelier-pass}
       DB_USER: ${POSTGRES_USER:-soa}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
       VOLS_URL: http://vols-service:8083
@@ -47,6 +53,10 @@ services:
         condition: service_healthy
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/paiement_db
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin-pass}
+      SERVICE_PASSWORD: ${SERVICE_PASSWORD:-service-secret}
+      CLIENT1_PASSWORD: ${CLIENT1_PASSWORD:-client1-pass}
+      CLIENT2_PASSWORD: ${CLIENT2_PASSWORD:-client2-pass}
       DB_USER: ${POSTGRES_USER:-soa}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
     ports:
@@ -60,6 +70,8 @@ services:
         condition: service_healthy
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/hotel_db
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin-pass}
+      SERVICE_PASSWORD: ${SERVICE_PASSWORD:-service-secret}
       DB_USER: ${POSTGRES_USER:-soa}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
     ports:
@@ -73,12 +85,16 @@ services:
         condition: service_healthy
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/vols_db
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin-pass}
+      SERVICE_PASSWORD: ${SERVICE_PASSWORD:-service-secret}
       DB_USER: ${POSTGRES_USER:-soa}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
     ports:
       - "8083:8083"
 
+  # Ancienne version, sans authentification : démarrée seulement avec --profile v2
   hotel-service-v2:
+    profiles: ["v2"]
     build: ./hotel-service-v2
     container_name: soa-hotel-v2
     depends_on:
@@ -90,6 +106,17 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
     ports:
       - "8084:8084"
+
+  front:
+    build: ./front
+    container_name: soa-front
+    depends_on:
+      - orchestrateur
+      - vols-service
+      - hotel-service
+      - paiement-service
+    ports:
+      - "3000:80"
 
 volumes:
   pgdata:

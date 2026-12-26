@@ -1,5 +1,8 @@
 package com.soa.hotel.web;
 
+import io.quarkus.security.AuthenticationFailedException;
+import io.quarkus.security.ForbiddenException;
+import io.quarkus.security.UnauthorizedException;
 import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -20,7 +23,8 @@ public class ApiErreurs {
 
     public static Response probleme(int status, String detail, String instance) {
         var statut = Response.Status.fromStatusCode(status);
-        String titre = statut != null ? statut.getReasonPhrase() : "Unprocessable Content";
+        String titre = statut != null ? statut.getReasonPhrase()
+                : status == 428 ? "Precondition Required" : "Unprocessable Content";
         return Response.status(status).type("application/problem+json")
                 .entity(new Probleme("about:blank", titre, status, detail, instance)).build();
     }
@@ -40,6 +44,18 @@ public class ApiErreurs {
     @ServerExceptionMapper
     public Response format(MismatchedInputException e, UriInfo uri) {
         return probleme(400, "Corps de requête invalide (dates au format AAAA-MM-JJ)", uri.getPath());
+    }
+
+    // Sans ces deux règles, le "catch-all" ci-dessous transformerait un refus d'accès en 500
+    @ServerExceptionMapper({UnauthorizedException.class, AuthenticationFailedException.class})
+    public Response nonAuthentifie(RuntimeException e, UriInfo uri) {
+        Response r = probleme(401, "Authentification requise", uri.getPath());
+        return Response.fromResponse(r).header("WWW-Authenticate", "Basic realm=\"soa\"").build();
+    }
+
+    @ServerExceptionMapper
+    public Response interdit(ForbiddenException e, UriInfo uri) {
+        return probleme(403, "Accès refusé pour ce rôle", uri.getPath());
     }
 
     @ServerExceptionMapper

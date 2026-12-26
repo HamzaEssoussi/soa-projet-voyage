@@ -8,6 +8,8 @@ import org.eclipse.microprofile.faulttolerance.CircuitBreaker;
 import org.eclipse.microprofile.faulttolerance.Retry;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
 
+import java.time.LocalDate;
+
 /**
  * Seul point d'accès aux services distants. Les délais sont dans application.properties.
  * Retenter est sans risque : tous les appels sont des PUT idempotents.
@@ -24,8 +26,8 @@ public class Partenaires {
     @CircuitBreaker(requestVolumeThreshold = 8, failureRatio = 0.5, delay = 5000,
             failOn = {ProcessingException.class, ServiceIndisponible.class})
     @Bulkhead(10)
-    public VolsClient.Confirmation reserverVol(String numero, String ref, VolsClient.Demande d) {
-        return vols.reserver(numero, ref, d);
+    public VolsClient.Confirmation reserverVol(String numero, LocalDate date, String ref, VolsClient.Demande d) {
+        return vols.reserver(numero, date.toString(), ref, d);
     }
 
     @Retry(maxRetries = 2, delay = 200, jitter = 100,
@@ -42,8 +44,8 @@ public class Partenaires {
     @CircuitBreaker(requestVolumeThreshold = 8, failureRatio = 0.5, delay = 5000,
             failOn = {ProcessingException.class, ServiceIndisponible.class})
     @Bulkhead(10)
-    public void annulerVol(String numero) {
-        vols.annulerVol(numero);
+    public void annulerVol(String numero, LocalDate date) {
+        vols.annulerVol(numero, date.toString());
     }
 
     @Retry(maxRetries = 2, delay = 200, jitter = 100,

@@ -19,4 +19,9 @@ public class Compte extends PanacheEntityBase {
     @PositiveOrZero(message = "Le solde doit être positif ou nul")
     @Digits(integer = 10, fraction = 2, message = "Solde : 2 décimales au maximum")
     public BigDecimal solde;
+
+    /** Valeur de l'en-tête ETag : change dès que la représentation change. */
+    public String etag() {
+        return Integer.toHexString(java.util.Objects.hash(numero, solde.stripTrailingZeros()));
+    }
 }

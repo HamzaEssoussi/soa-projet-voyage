@@ -14,17 +14,19 @@ import java.time.LocalDate;
 @RegisterRestClient(configKey = "vols")
 @RegisterProvider(ErreursDistantes.class)
 @RegisterProvider(PropagationCorrelation.class)
+@RegisterProvider(AuthentificationService.class)
 public interface VolsClient {
 
-    record Demande(LocalDate dateDepart, int places) {}
-    record Confirmation(String reference, BigDecimal montant) {}
+    record Demande(int places) {}
+    record Confirmation(String reference, BigDecimal montant, String origine, String destination) {}
 
-    @PUT @Path("vols/{numero}/reservations/{reference}")
-    Confirmation reserver(@PathParam("numero") String numero, @PathParam("reference") String reference, Demande d);
+    @PUT @Path("vols/{numero}/{date}/reservations/{reference}")
+    Confirmation reserver(@PathParam("numero") String numero, @PathParam("date") String date,
+                          @PathParam("reference") String reference, Demande d);
 
     @PUT @Path("reservations/{reference}/annulation")
     void annuler(@PathParam("reference") String reference);
 
-    @PUT @Path("vols/{numero}/annulation")
-    void annulerVol(@PathParam("numero") String numero);
+    @PUT @Path("vols/{numero}/{date}/annulation")
+    void annulerVol(@PathParam("numero") String numero, @PathParam("date") String date);
 }

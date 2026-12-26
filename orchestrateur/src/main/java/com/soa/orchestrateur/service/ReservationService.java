@@ -3,6 +3,7 @@ package com.soa.orchestrateur.service;
 import com.soa.orchestrateur.client.*;
 import com.soa.orchestrateur.model.Reservation;
 import com.soa.orchestrateur.model.Statut;
+import io.quarkus.hibernate.orm.panache.PanacheQuery;
 import io.quarkus.narayana.jta.QuarkusTransaction;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
@@ -28,7 +29,11 @@ public class ReservationService {
     private static final Logger LOG = Logger.getLogger(ReservationService.class);
 
     public record Demande(String compte, String numeroVol, LocalDate dateVol, int places,
-                          Long chambreId, LocalDate dateArrivee, LocalDate dateDepart, int chambres) {}
+                          Long chambreId, LocalDate dateArrivee, LocalDate dateDepart, int chambres,
+                          String numeroVolRetour, LocalDate dateVolRetour) {}
+
+    /** Référence du siège retour chez la compagnie. */
+    private static final String RETOUR = "-R";
 
     public enum Element { VOL, HOTEL, TOUT }
 
@@ -46,8 +51,9 @@ public class ReservationService {
         return r;
     }
 
-    public List<Reservation> lister(String compte) {
-        return compte == null ? Reservation.list("order by creeLe") : Reservation.list("compte = ?1 order by creeLe", compte);
+    public PanacheQuery<Reservation> lister(String compte) {
+        return compte == null ? Reservation.find("order by creeLe")
+                : Reservation.find("compte = ?1 order by creeLe", compte);
     }
 
     public Reservation reserver(String cle, Demande d) {
@@ -59,6 +65,14 @@ public class ReservationService {
                 .ifPresent(message -> {
                     throw new WebApplicationException(message, 422);
                 });
+        if ((d.numeroVolRetour() == null) != (d.dateVolRetour() == null)) {
+            throw new WebApplicationException("numeroVolRetour et dateVolRetour vont ensemble", 422);
+        }
+        if (d.dateVolRetour() != null) {
+            Regles.verifierRetour(d.dateDepart(), d.dateVolRetour()).ifPresent(message -> {
+                throw new WebApplicationException(message, 422);
+            });
+        }
         String id = UUID.randomUUID().toString();
         try {
             QuarkusTransaction.requiringNew().run(() -> nouvelle(id, cle, d).persist());
@@ -82,14 +96,25 @@ public class ReservationService {
     }
 
     private void executer(String id, Demande d) {
-        var vol = partenaires.reserverVol(d.numeroVol(), id, new VolsClient.Demande(d.dateVol(), d.places()));
-        modifier(id, r -> r.prixVol = vol.montant());
+        var places = new VolsClient.Demande(d.places());
+        var aller = partenaires.reserverVol(d.numeroVol(), d.dateVol(), id, places);
+        modifier(id, r -> r.prixVol = aller.montant());
+        BigDecimal prixVols = aller.montant();
+        if (d.numeroVolRetour() != null) {
+            var retour = partenaires.reserverVol(d.numeroVolRetour(), d.dateVolRetour(), id + RETOUR, places);
+            if (!retour.origine().equals(aller.destination()) || !retour.destination().equals(aller.origine())) {
+                throw new ErreurMetier(422, "Le vol retour doit relier " + aller.destination() + " à " + aller.origine());
+            }
+            prixVols = prixVols.add(retour.montant());
+            BigDecimal total = prixVols;
+            modifier(id, r -> r.prixVol = total);
+        }
 
         var hotel = partenaires.reserverHotel(d.chambreId(), id,
                 new HotelClient.Demande(d.dateArrivee(), d.dateDepart(), d.chambres(), d.places()));
         modifier(id, r -> r.prixHotel = hotel.montant());
 
-        partenaires.debiter(id, new PaiementClient.Debit(d.compte(), vol.montant().add(hotel.montant())));
+        partenaires.debiter(id, new PaiementClient.Debit(d.compte(), prixVols.add(hotel.montant())));
 
         modifier(id, r -> {
             // Si la reprise a déjà compensé cette réservation, on ne la confirme pas
@@ -150,17 +175,18 @@ public class ReservationService {
     }
 
     /** Vol annulé par la compagnie ou chambre retirée par l'hôtel : remboursement intégral. */
-    public int annulationPartenaire(String numeroVol, Long chambreId) {
+    public int annulationPartenaire(String numeroVol, LocalDate date, Long chambreId) {
         boolean vol = numeroVol != null;
         if (vol) {
-            partenaires.annulerVol(numeroVol);
+            partenaires.annulerVol(numeroVol, date);
         } else {
             partenaires.retirerChambre(chambreId);
         }
         LocalDate aujourdhui = LocalDate.now(Regles.ZONE);
+        // Aller-retour indivisible : l'annulation d'un des deux trajets annule et rembourse les deux
         List<Reservation> touchees = QuarkusTransaction.requiringNew().call(() -> vol
-                ? Reservation.<Reservation>list("numeroVol = ?1 and dateVol >= ?2 and motifEchec is null and annulerVol = false",
-                        numeroVol, aujourdhui)
+                ? Reservation.<Reservation>list("((numeroVol = ?1 and dateVol = ?2) or (numeroVolRetour = ?1 and dateVolRetour = ?2))"
+                        + " and motifEchec is null and annulerVol = false", numeroVol, date)
                 : Reservation.<Reservation>list("chambreId = ?1 and dateArrivee >= ?2 and motifEchec is null and annulerHotel = false",
                         chambreId, aujourdhui));
         for (Reservation t : touchees) {
@@ -199,6 +225,9 @@ public class ReservationService {
         if (r.annulerVol && !r.volLibere) {
             essayer(id, () -> {
                 partenaires.annulerReservationVol(id);
+                if (r.numeroVolRetour != null) {
+                    partenaires.annulerReservationVol(id + RETOUR);
+                }
                 modifier(id, x -> { x.volLibere = true; x.recalculerStatut(); });
             });
         }
@@ -251,6 +280,8 @@ public class ReservationService {
         r.numeroVol = d.numeroVol();
         r.dateVol = d.dateVol();
         r.places = d.places();
+        r.numeroVolRetour = d.numeroVolRetour();
+        r.dateVolRetour = d.dateVolRetour();
         r.chambreId = d.chambreId();
         r.dateArrivee = d.dateArrivee();
         r.dateDepart = d.dateDepart();

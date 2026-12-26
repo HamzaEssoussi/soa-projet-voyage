@@ -14,6 +14,7 @@ import java.time.LocalDate;
 @RegisterRestClient(configKey = "hotel")
 @RegisterProvider(ErreursDistantes.class)
 @RegisterProvider(PropagationCorrelation.class)
+@RegisterProvider(AuthentificationService.class)
 public interface HotelClient {
 
     record Demande(LocalDate dateArrivee, LocalDate dateDepart, int nombre, int personnes) {}

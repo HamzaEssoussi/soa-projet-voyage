@@ -33,6 +33,17 @@ public final class Regles {
         return Optional.ofNullable(erreur);
     }
 
+    /** Le séjour doit se terminer le jour du vol retour ou la veille. */
+    public static Optional<String> verifierRetour(LocalDate depart, LocalDate retour) {
+        String erreur = null;
+        if (retour.isBefore(depart)) {
+            erreur = "Le vol retour ne peut pas précéder le départ de l'hôtel";
+        } else if (retour.isAfter(depart.plusDays(1))) {
+            erreur = "Le départ de l'hôtel doit être le jour du vol retour ou la veille";
+        }
+        return Optional.ofNullable(erreur);
+    }
+
     /** Montant remboursé pour une annulation demandée par le client. La date ne doit pas être passée. */
     public static BigDecimal remboursement(BigDecimal prix, LocalDate aujourdhui, LocalDate date,
                                            int joursTotal, int joursPartiel, BigDecimal tauxPartiel) {

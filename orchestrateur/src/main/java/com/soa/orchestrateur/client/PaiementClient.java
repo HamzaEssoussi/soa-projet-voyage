@@ -14,6 +14,7 @@ import java.time.LocalDate;
 @RegisterRestClient(configKey = "paiement")
 @RegisterProvider(ErreursDistantes.class)
 @RegisterProvider(PropagationCorrelation.class)
+@RegisterProvider(AuthentificationService.class)
 public interface PaiementClient {
 
     record Debit(String compte, BigDecimal montant) {}

@@ -13,7 +13,7 @@ import static org.hamcrest.Matchers.*;
 class ChambreResourceTest {
 
     private int reserver(String reference, LocalDate arrivee) {
-        return given().contentType(ContentType.JSON)
+        return given().auth().preemptive().basic("orchestrateur", "service-secret").contentType(ContentType.JSON)
                 .body("{\"dateArrivee\":\"" + arrivee + "\",\"dateDepart\":\"" + arrivee.plusDays(2)
                         + "\",\"nombre\":1,\"personnes\":2}")
                 .put("/api/v1/chambres/3/reservations/" + reference).statusCode();
