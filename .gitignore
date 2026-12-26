@@ -1,0 +1,15 @@
+# Maven / Quarkus
+target/
+.quarkus/
+*.class
+*.log
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store
+# Secrets locaux
+.env
+# Bases locales
+*.db
+*.mv.db

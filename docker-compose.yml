@@ -1,0 +1,95 @@
+services:
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: soa-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-soa}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-soa}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-soa}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  orchestrateur:
+    build: ./orchestrateur
+    container_name: soa-orchestrateur
+    depends_on:
+      postgres:
+        condition: service_healthy
+      vols-service:
+        condition: service_started
+      hotel-service:
+        condition: service_started
+      paiement-service:
+        condition: service_started
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/orchestrateur_db
+      DB_USER: ${POSTGRES_USER:-soa}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
+      VOLS_URL: http://vols-service:8083
+      HOTEL_URL: http://hotel-service:8082
+      PAIEMENT_URL: http://paiement-service:8081
+    ports:
+      - "8080:8080"
+
+  paiement-service:
+    build: ./paiement-service
+    container_name: soa-paiement
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/paiement_db
+      DB_USER: ${POSTGRES_USER:-soa}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
+    ports:
+      - "8081:8081"
+
+  hotel-service:
+    build: ./hotel-service
+    container_name: soa-hotel
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/hotel_db
+      DB_USER: ${POSTGRES_USER:-soa}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
+    ports:
+      - "8082:8082"
+
+  vols-service:
+    build: ./vols-service
+    container_name: soa-vols
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/vols_db
+      DB_USER: ${POSTGRES_USER:-soa}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
+    ports:
+      - "8083:8083"
+
+  hotel-service-v2:
+    build: ./hotel-service-v2
+    container_name: soa-hotel-v2
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/hotel_v2_db
+      DB_USER: ${POSTGRES_USER:-soa}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
+    ports:
+      - "8084:8084"
+
+volumes:
+  pgdata:
