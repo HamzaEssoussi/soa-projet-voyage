@@ -45,8 +45,8 @@ curl -X POST localhost:8080/api/v1/reservations/{id}/annulations \
   -H "Content-Type: application/json" -d '{"element":"VOL"}'
 
 # Vol annulé par la compagnie / chambre retirée par l'hôtel : remboursement intégral
-curl -X POST localhost:8080/api/v1/vols/TU714/annulation
-curl -X POST localhost:8080/api/v1/chambres/2/retrait
+curl -X PUT localhost:8083/api/v1/vols/TU714/annulation
+curl -X PUT localhost:8082/api/v1/chambres/2/retrait
 ```
 
 Pour voir la compensation : utiliser le compte TN002 (solde insuffisant), ou arrêter un
