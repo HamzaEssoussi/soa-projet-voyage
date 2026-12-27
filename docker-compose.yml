@@ -1,3 +1,5 @@
+name: soa-projet-voyage
+
 # Sonde commune aux services Quarkus : prêt = base accessible et migrations faites
 x-sonde: &sonde
   interval: 5s
