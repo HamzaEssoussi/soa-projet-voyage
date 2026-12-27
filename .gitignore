@@ -13,3 +13,6 @@ target/
 # Bases locales
 *.db
 *.mv.db
+# Front
+node_modules/
+dist/

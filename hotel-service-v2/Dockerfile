@@ -2,9 +2,9 @@
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /app
 COPY pom.xml .
-RUN mvn -B dependency:go-offline
 COPY src ./src
-RUN mvn -B package -DskipTests
+# Cache Maven partagé entre les services : chaque dépendance n'est téléchargée qu'une fois
+RUN --mount=type=cache,target=/root/.m2,sharing=locked mvn -B -ntp package -DskipTests
 
 # ---- Étape 2 : image d'exécution légère ----
 FROM eclipse-temurin:21-jre

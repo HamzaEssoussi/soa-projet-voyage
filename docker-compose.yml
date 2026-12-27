@@ -1,3 +1,10 @@
+# Sonde commune aux services Quarkus : prêt = base accessible et migrations faites
+x-sonde: &sonde
+  interval: 5s
+  timeout: 3s
+  retries: 20
+  start_period: 10s
+
 services:
 
   postgres:
@@ -24,11 +31,11 @@ services:
       postgres:
         condition: service_healthy
       vols-service:
-        condition: service_started
+        condition: service_healthy
       hotel-service:
-        condition: service_started
+        condition: service_healthy
       paiement-service:
-        condition: service_started
+        condition: service_healthy
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/orchestrateur_db
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin-pass}
@@ -44,6 +51,9 @@ services:
       PAIEMENT_URL: http://paiement-service:8081
     ports:
       - "8080:8080"
+    healthcheck:
+      <<: *sonde
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/q/health/ready"]
 
   paiement-service:
     build: ./paiement-service
@@ -61,6 +71,9 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
     ports:
       - "8081:8081"
+    healthcheck:
+      <<: *sonde
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/q/health/ready"]
 
   hotel-service:
     build: ./hotel-service
@@ -76,6 +89,9 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
     ports:
       - "8082:8082"
+    healthcheck:
+      <<: *sonde
+      test: ["CMD", "curl", "-fsS", "http://localhost:8082/q/health/ready"]
 
   vols-service:
     build: ./vols-service
@@ -91,6 +107,9 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
     ports:
       - "8083:8083"
+    healthcheck:
+      <<: *sonde
+      test: ["CMD", "curl", "-fsS", "http://localhost:8083/q/health/ready"]
 
   # Ancienne version, sans authentification : démarrée seulement avec --profile v2
   hotel-service-v2:
@@ -106,15 +125,16 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD:-soa}
     ports:
       - "8084:8084"
+    healthcheck:
+      <<: *sonde
+      test: ["CMD", "curl", "-fsS", "http://localhost:8084/q/health/ready"]
 
   front:
     build: ./front
     container_name: soa-front
     depends_on:
-      - orchestrateur
-      - vols-service
-      - hotel-service
-      - paiement-service
+      orchestrateur:
+        condition: service_healthy
     ports:
       - "3000:80"
 
