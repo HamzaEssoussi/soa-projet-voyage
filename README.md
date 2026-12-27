@@ -143,8 +143,3 @@ scripts/              scénarios de démonstration, export OpenAPI
 docs/                 documentation, contrats OpenAPI, captures
 .github/workflows/    intégration continue
 ```
-
-## Limites connues
-
-- Pas de catalogue de séjours (destinations, options) ni de calcul de prix avant réservation.
-- Pas de simulation de lenteur chez les partenaires : on arrête un service pour montrer la panne.
