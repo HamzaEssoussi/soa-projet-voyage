@@ -171,7 +171,8 @@ stateDiagram-v2
 
 **Panne de l'orchestrateur lui-même.** Chaque étape est enregistrée avant la suivante. Au redémarrage, `Reprise`
 retrouve les réservations `ANNULATION_EN_COURS` et les termine ; une réservation `EN_COURS` sans activité depuis
-2 minutes est compensée. En cas de doute, le projet **annule** plutôt que de confirmer sans certitude.
+2 minutes est compensée. La reprise peut croiser une compensation encore en cours et répéter un appel : c'est sans
+effet, puisque chaque opération est idempotente. En cas de doute, le projet **annule** plutôt que de confirmer sans certitude.
 
 ## Garanties
 

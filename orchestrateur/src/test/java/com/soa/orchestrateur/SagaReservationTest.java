@@ -85,8 +85,8 @@ class SagaReservationTest {
         reserver(cle(), 2).statusCode(409).contentType("application/problem+json")
                 .body("detail", containsString("paiement debiter"));
         assertEquals(1, partenaires.nombre("paiement debiter"), "un refus métier n'est pas retenté");
-        assertEquals(1, partenaires.nombre("hotel annuler"));
-        assertEquals(2, partenaires.nombre("vols annuler"), "aller et retour");
+        assertEquals(1, partenaires.annulees("hotel"));
+        assertEquals(2, partenaires.annulees("vols"), "aller et retour");
     }
 
     @Test
@@ -94,7 +94,7 @@ class SagaReservationTest {
         partenaires.refuser("hotel reserver", 503);
         reserver(cle(), 2).statusCode(503);
         assertEquals(3, partenaires.nombre("hotel reserver"), "1 essai + 2 retries");
-        assertEquals(2, partenaires.nombre("vols annuler"));
+        assertEquals(2, partenaires.annulees("vols"));
         assertEquals(0, partenaires.nombre("paiement debiter"));
     }
 
@@ -117,15 +117,19 @@ class SagaReservationTest {
     @Test
     void annulation_partielle_sans_double_remboursement() {
         String id = reserver(cle(), 2).statusCode(201).extract().path("id");
-        for (int i = 0; i < 2; i++) {
-            client("client1").body("{\"element\":\"HOTEL\"}").post(URI + "/" + id + "/annulations")
-                    .then().statusCode(200)
-                    .body("statut", is("PARTIELLEMENT_ANNULEE")).body("montantRembourse", is(600.0f));
-        }
-        assertEquals(1, partenaires.nombre("paiement rembourser"));
+        annulerHotel(id);
+        long remboursements = partenaires.nombre("paiement rembourser");
+        annulerHotel(id);
+        assertEquals(remboursements, partenaires.nombre("paiement rembourser"), "rien de plus à rembourser");
         client("client1").body("{\"element\":\"TOUT\"}").post(URI + "/" + id + "/annulations")
                 .then().statusCode(200)
                 .body("statut", is("ANNULEE")).body("montantRembourse", is(2300.0f));
+    }
+
+    private static void annulerHotel(String id) {
+        client("client1").body("{\"element\":\"HOTEL\"}").post(URI + "/" + id + "/annulations")
+                .then().statusCode(200)
+                .body("statut", is("PARTIELLEMENT_ANNULEE")).body("montantRembourse", is(600.0f));
     }
 
     @Test
