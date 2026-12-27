@@ -1,0 +1,426 @@
+---
+openapi: 3.0.3
+info:
+  title: Service Hôtel
+  description: "Chambres, disponibilités et réservations par dates."
+  version: 1.0.0
+tags:
+- name: Chambres
+- name: Interne (orchestrateur)
+paths:
+  /api/v1/chambres:
+    get:
+      tags:
+      - Chambres
+      summary: Lister les chambres (paginé)
+      parameters:
+      - name: page
+        in: query
+        schema:
+          format: int32
+          default: 0
+          minimum: 0
+          type: integer
+      - name: size
+        in: query
+        schema:
+          format: int32
+          default: 20
+          maximum: 100
+          minimum: 1
+          type: integer
+      responses:
+        "200":
+          description: Page de chambres ; total dans X-Total-Count
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Chambre"
+        "400":
+          $ref: "#/components/responses/RequeteInvalide"
+    post:
+      tags:
+      - Chambres
+      summary: Créer une chambre
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Chambre"
+      responses:
+        "400":
+          $ref: "#/components/responses/RequeteInvalide"
+        "201":
+          description: Créée ; URI dans l'en-tête Location
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Chambre"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+  /api/v1/chambres/{id}:
+    get:
+      tags:
+      - Chambres
+      summary: Lire une chambre (renvoie son ETag)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          format: int64
+          type: integer
+      - name: If-None-Match
+        in: header
+        schema:
+          type: string
+      responses:
+        "304":
+          description: "If-None-Match à jour : représentation inchangée"
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "200":
+          description: Chambre trouvée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Chambre"
+    put:
+      tags:
+      - Chambres
+      summary: Remplacer une chambre (If-Match obligatoire)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          format: int64
+          type: integer
+      - name: If-Match
+        in: header
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Chambre"
+      responses:
+        "400":
+          $ref: "#/components/responses/RequeteInvalide"
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "409":
+          $ref: "#/components/responses/Conflit"
+        "412":
+          $ref: "#/components/responses/VersionPerimee"
+        "428":
+          $ref: "#/components/responses/VersionManquante"
+        "200":
+          description: Chambre modifiée ; nouvel ETag
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Chambre"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+    delete:
+      tags:
+      - Chambres
+      summary: Supprimer une chambre sans historique
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          format: int64
+          type: integer
+      responses:
+        "204":
+          description: Supprimée
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "409":
+          $ref: "#/components/responses/Conflit"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+  /api/v1/chambres/{id}/disponibilite:
+    get:
+      tags:
+      - Chambres
+      summary: Nombre de chambres libres sur une période
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          format: int64
+          type: integer
+      - name: dateArrivee
+        in: query
+        schema:
+          $ref: "#/components/schemas/LocalDate"
+      - name: dateDepart
+        in: query
+        schema:
+          $ref: "#/components/schemas/LocalDate"
+      responses:
+        "200":
+          description: Disponibilité sur la période
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Disponibilite"
+        "400":
+          $ref: "#/components/responses/RequeteInvalide"
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "422":
+          $ref: "#/components/responses/RegleMetier"
+  /api/v1/chambres/{id}/reservations/{reference}:
+    put:
+      tags:
+      - Interne (orchestrateur)
+      summary: Réserver sur une période (idempotent par référence)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          format: int64
+          type: integer
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Demande"
+      responses:
+        "200":
+          description: "Réservation enregistrée, ou déjà connue"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservation"
+        "400":
+          $ref: "#/components/responses/RequeteInvalide"
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "409":
+          $ref: "#/components/responses/Conflit"
+        "422":
+          $ref: "#/components/responses/RegleMetier"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+  /api/v1/chambres/{id}/retrait:
+    put:
+      tags:
+      - Interne (orchestrateur)
+      summary: Retirer une chambre de la vente (idempotent)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          format: int64
+          type: integer
+      responses:
+        "200":
+          description: Chambre retirée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Chambre"
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+  /api/v1/reservations/{reference}/annulation:
+    put:
+      tags:
+      - Interne (orchestrateur)
+      summary: "Compensation : annuler une réservation (idempotent)"
+      parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: "Annulée, ou référence bloquée si inconnue"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservation"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+components:
+  schemas:
+    Chambre:
+      required:
+      - type
+      - prixNuit
+      type: object
+      properties:
+        id:
+          format: int64
+          type: integer
+        type:
+          maxLength: 30
+          pattern: \S
+          type: string
+        capacite:
+          format: int32
+          minimum: 1
+          type: integer
+        nombreTotal:
+          format: int32
+          minimum: 0
+          type: integer
+        prixNuit:
+          minimum: 0
+          type: number
+        retiree:
+          type: boolean
+          readOnly: true
+    Demande:
+      required:
+      - dateArrivee
+      - dateDepart
+      type: object
+      properties:
+        dateArrivee:
+          $ref: "#/components/schemas/LocalDate"
+        dateDepart:
+          $ref: "#/components/schemas/LocalDate"
+        nombre:
+          format: int32
+          minimum: 1
+          type: integer
+        personnes:
+          format: int32
+          minimum: 1
+          type: integer
+    Disponibilite:
+      type: object
+      properties:
+        chambreId:
+          format: int64
+          type: integer
+        dateArrivee:
+          $ref: "#/components/schemas/LocalDate"
+        dateDepart:
+          $ref: "#/components/schemas/LocalDate"
+        disponibles:
+          format: int32
+          type: integer
+    LocalDate:
+      format: date
+      type: string
+      example: 2022-03-10
+    Probleme:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          format: int32
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+    Reservation:
+      type: object
+      properties:
+        reference:
+          type: string
+        chambreId:
+          format: int64
+          type: integer
+        dateArrivee:
+          $ref: "#/components/schemas/LocalDate"
+        dateDepart:
+          $ref: "#/components/schemas/LocalDate"
+        nombre:
+          format: int32
+          type: integer
+        montant:
+          type: number
+        annulee:
+          type: boolean
+  responses:
+    Conflit:
+      description: "Conflit avec l'état actuel (stock, solde, historique)"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+    Introuvable:
+      description: Ressource introuvable
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+    RegleMetier:
+      description: "Règle métier non respectée (dates, capacité, trajet)"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+    RequeteInvalide:
+      description: Format invalide ou champ manquant
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+    VersionManquante:
+      description: En-tête If-Match absent
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+    VersionPerimee:
+      description: "ETag périmé : relire la ressource"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+  securitySchemes:
+    SecurityScheme:
+      type: http
+      description: Authentication
+      scheme: basic

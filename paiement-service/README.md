@@ -20,3 +20,4 @@ Toutes les routes sont préfixées par `/api/v1`. Les comptes se gèrent sous
 Un débit est idempotent pour une même référence et un même compte/montant.
 Les erreurs suivent le format Problem Details (`application/problem+json`).
 Voir [le README racine](../README.md) pour le scénario de réservation complet.
+Contrat : [paiement-service.yaml](../docs/openapi/paiement-service.yaml). Détails : [API](../docs/api.md).

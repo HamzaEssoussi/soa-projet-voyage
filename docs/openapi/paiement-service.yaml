@@ -1,0 +1,367 @@
+---
+openapi: 3.0.3
+info:
+  title: Service Paiement
+  description: "Comptes, débits et remboursements."
+  version: 1.0.0
+tags:
+- name: Comptes
+- name: Interne (orchestrateur)
+- name: Paiements
+paths:
+  /api/v1/comptes:
+    get:
+      tags:
+      - Comptes
+      summary: Lister les comptes (paginé)
+      parameters:
+      - name: page
+        in: query
+        schema:
+          format: int32
+          default: 0
+          minimum: 0
+          type: integer
+      - name: size
+        in: query
+        schema:
+          format: int32
+          default: 20
+          maximum: 100
+          minimum: 1
+          type: integer
+      responses:
+        "200":
+          description: Page de comptes ; total dans X-Total-Count
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Compte"
+        "400":
+          $ref: "#/components/responses/RequeteInvalide"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+    post:
+      tags:
+      - Comptes
+      summary: Créer un compte
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Compte"
+      responses:
+        "400":
+          $ref: "#/components/responses/RequeteInvalide"
+        "409":
+          $ref: "#/components/responses/Conflit"
+        "201":
+          description: Créé ; URI dans l'en-tête Location
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Compte"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+  /api/v1/comptes/{numero}:
+    get:
+      tags:
+      - Comptes
+      summary: Lire un compte (renvoie son ETag)
+      parameters:
+      - name: numero
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: If-None-Match
+        in: header
+        schema:
+          type: string
+      responses:
+        "304":
+          description: "If-None-Match à jour : représentation inchangée"
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "200":
+          description: Compte trouvé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Compte"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+    put:
+      tags:
+      - Comptes
+      summary: Remplacer un compte (If-Match obligatoire)
+      parameters:
+      - name: numero
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Compte"
+      responses:
+        "400":
+          $ref: "#/components/responses/RequeteInvalide"
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "412":
+          $ref: "#/components/responses/VersionPerimee"
+        "428":
+          $ref: "#/components/responses/VersionManquante"
+        "200":
+          description: Compte modifié ; nouvel ETag
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Compte"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+    delete:
+      tags:
+      - Comptes
+      summary: Supprimer un compte sans historique
+      parameters:
+      - name: numero
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: Supprimé
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "409":
+          $ref: "#/components/responses/Conflit"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+  /api/v1/paiements/{reference}:
+    get:
+      tags:
+      - Paiements
+      summary: Lire un paiement
+      parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Paiement trouvé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Paiement"
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+    put:
+      tags:
+      - Interne (orchestrateur)
+      summary: Débiter un compte (idempotent par référence)
+      parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Debit"
+      responses:
+        "200":
+          description: "Débit enregistré, ou déjà connu"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Paiement"
+        "400":
+          $ref: "#/components/responses/RequeteInvalide"
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "409":
+          $ref: "#/components/responses/Conflit"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+  /api/v1/paiements/{reference}/remboursement:
+    put:
+      tags:
+      - Interne (orchestrateur)
+      summary: "Compensation : fixer le total remboursé (idempotent)"
+      parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Remboursement"
+      responses:
+        "200":
+          description: "Remboursé, ou référence bloquée si inconnue"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Paiement"
+        "400":
+          $ref: "#/components/responses/RequeteInvalide"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+components:
+  schemas:
+    Compte:
+      required:
+      - numero
+      - solde
+      type: object
+      properties:
+        numero:
+          pattern: "[A-Za-z0-9-]{1,30}"
+          type: string
+        solde:
+          minimum: 0
+          pattern: "^\\d{1,10}([.]\\d{1,2})?$"
+          type: number
+    Debit:
+      required:
+      - compte
+      - montant
+      type: object
+      properties:
+        compte:
+          pattern: \S
+          type: string
+        montant:
+          minimum: 0
+          exclusiveMinimum: true
+          pattern: "^\\d{1,10}([.]\\d{1,2})?$"
+          type: number
+    LocalDateTime:
+      format: date-time
+      type: string
+      example: 2022-03-10T12:15:50
+    Paiement:
+      type: object
+      properties:
+        reference:
+          type: string
+        compteNumero:
+          type: string
+        montant:
+          type: number
+        montantRembourse:
+          type: number
+        creeLe:
+          $ref: "#/components/schemas/LocalDateTime"
+        majLe:
+          $ref: "#/components/schemas/LocalDateTime"
+    Probleme:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          format: int32
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+    Remboursement:
+      required:
+      - montant
+      type: object
+      properties:
+        montant:
+          minimum: 0
+          type: number
+  responses:
+    Conflit:
+      description: "Conflit avec l'état actuel (stock, solde, historique)"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+    Introuvable:
+      description: Ressource introuvable
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+    RequeteInvalide:
+      description: Format invalide ou champ manquant
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+    VersionManquante:
+      description: En-tête If-Match absent
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+    VersionPerimee:
+      description: "ETag périmé : relire la ressource"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+  securitySchemes:
+    SecurityScheme:
+      type: http
+      description: Authentication
+      scheme: basic
