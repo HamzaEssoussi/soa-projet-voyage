@@ -17,6 +17,13 @@ import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
+import org.eclipse.microprofile.openapi.annotations.Operation;
+import org.eclipse.microprofile.openapi.annotations.enums.SchemaType;
+import org.eclipse.microprofile.openapi.annotations.media.Content;
+import org.eclipse.microprofile.openapi.annotations.media.Schema;
+import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
+import org.eclipse.microprofile.openapi.annotations.responses.APIResponseSchema;
+import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 
 import java.net.URI;
 import java.time.LocalDate;
@@ -45,6 +52,15 @@ public class ReservationResource {
     @Inject ReservationService service;
     @Inject SecurityIdentity identite;
 
+    @Tag(name = "Réservations")
+    @Operation(summary = "Réserver vol(s) + hôtel + paiement (saga)")
+    @APIResponseSchema(value = Reservation.class, responseCode = "201", responseDescription = "Confirmée ; URI dans l'en-tête Location")
+    @APIResponse(responseCode = "202", description = "Résultat pas encore définitif : consulter Location")
+    @APIResponse(responseCode = "400", ref = "RequeteInvalide")
+    @APIResponse(responseCode = "404", ref = "Introuvable")
+    @APIResponse(responseCode = "409", ref = "Conflit")
+    @APIResponse(responseCode = "422", ref = "RegleMetier")
+    @APIResponse(responseCode = "503", ref = "Indisponible")
     @POST @Path("reservations") @RolesAllowed({"CLIENT", "ADMIN"})
     public Response reserver(@HeaderParam("Idempotency-Key") @NotBlank(message = "En-tête Idempotency-Key obligatoire")
                              @Size(max = 64) String cle,
@@ -67,6 +83,11 @@ public class ReservationResource {
         return Response.created(location).entity(r).build();
     }
 
+    @Tag(name = "Réservations")
+    @Operation(summary = "Lister ses réservations (paginé)")
+    @APIResponse(responseCode = "200", description = "Page de réservations ; total dans X-Total-Count",
+            content = @Content(schema = @Schema(type = SchemaType.ARRAY, implementation = Reservation.class)))
+    @APIResponse(responseCode = "400", ref = "RequeteInvalide")
     @GET @Path("reservations") @RolesAllowed({"CLIENT", "ADMIN"})
     public Response lister(@QueryParam("compte") String compte,
                            @QueryParam("page") @DefaultValue("0") @Min(0) int page,
@@ -78,11 +99,22 @@ public class ReservationResource {
                 .header("X-Page", page).header("X-Size", size).build();
     }
 
+    @Tag(name = "Réservations")
+    @Operation(summary = "Lire une réservation et son état")
+    @APIResponse(responseCode = "200", description = "Réservation trouvée")
+    @APIResponse(responseCode = "404", ref = "Introuvable")
     @GET @Path("reservations/{id}") @RolesAllowed({"CLIENT", "ADMIN"})
     public Reservation trouver(@PathParam("id") String id) {
         return autorisee(id);
     }
 
+    @Tag(name = "Réservations")
+    @Operation(summary = "Annuler le vol, l'hôtel ou tout")
+    @APIResponseSchema(value = Reservation.class, responseCode = "200", responseDescription = "Annulation effectuée et remboursée")
+    @APIResponse(responseCode = "202", description = "Remboursement ou libération repris automatiquement")
+    @APIResponse(responseCode = "400", ref = "RequeteInvalide")
+    @APIResponse(responseCode = "404", ref = "Introuvable")
+    @APIResponse(responseCode = "409", ref = "Conflit")
     @POST @Path("reservations/{id}/annulations") @RolesAllowed({"CLIENT", "ADMIN"})
     public Response annuler(@PathParam("id") String id, @NotNull @Valid DemandeAnnulation d) {
         autorisee(id);
@@ -90,11 +122,22 @@ public class ReservationResource {
         return r.statut == Statut.ANNULATION_EN_COURS ? Response.accepted(r).build() : Response.ok(r).build();
     }
 
+    @Tag(name = "Partenaires")
+    @Operation(summary = "Vol annulé par la compagnie : rembourse les clients")
+    @APIResponse(responseCode = "200", description = "Nombre de réservations concernées")
+    @APIResponse(responseCode = "404", ref = "Introuvable")
+    @APIResponse(responseCode = "409", ref = "Conflit")
+    @APIResponse(responseCode = "503", ref = "Indisponible")
     @POST @Path("vols/{numero}/{date}/annulation") @RolesAllowed({"PARTENAIRE_VOL", "ADMIN"})
     public Map<String, Integer> volAnnule(@PathParam("numero") String numero, @PathParam("date") LocalDate date) {
         return Map.of("reservationsConcernees", service.annulationPartenaire(numero, date, null));
     }
 
+    @Tag(name = "Partenaires")
+    @Operation(summary = "Chambre retirée par l'hôtelier : rembourse les clients")
+    @APIResponse(responseCode = "200", description = "Nombre de réservations concernées")
+    @APIResponse(responseCode = "404", ref = "Introuvable")
+    @APIResponse(responseCode = "503", ref = "Indisponible")
     @POST @Path("chambres/{id}/retrait") @RolesAllowed({"PARTENAIRE_HOTEL", "ADMIN"})
     public Map<String, Integer> chambreRetiree(@PathParam("id") Long id) {
         return Map.of("reservationsConcernees", service.annulationPartenaire(null, null, id));
