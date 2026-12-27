@@ -1,0 +1,399 @@
+---
+openapi: 3.0.3
+info:
+  title: Orchestrateur de réservation
+  description: Réservation d'un voyage (vol + hôtel + paiement) par saga orchestrée
+    avec compensation.
+  version: 1.0.0
+tags:
+- name: Partenaires
+- name: Réservations
+paths:
+  /api/v1/chambres/{id}/retrait:
+    post:
+      tags:
+      - Partenaires
+      summary: "Chambre retirée par l'hôtelier : rembourse les clients"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          format: int64
+          type: integer
+      responses:
+        "200":
+          description: Nombre de réservations concernées
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  format: int32
+                  type: integer
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "503":
+          $ref: "#/components/responses/Indisponible"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+  /api/v1/reservations:
+    get:
+      tags:
+      - Réservations
+      summary: Lister ses réservations (paginé)
+      parameters:
+      - name: compte
+        in: query
+        schema:
+          type: string
+      - name: page
+        in: query
+        schema:
+          format: int32
+          default: 0
+          minimum: 0
+          type: integer
+      - name: size
+        in: query
+        schema:
+          format: int32
+          default: 20
+          maximum: 100
+          minimum: 1
+          type: integer
+      responses:
+        "200":
+          description: Page de réservations ; total dans X-Total-Count
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Reservation"
+        "400":
+          $ref: "#/components/responses/RequeteInvalide"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+    post:
+      tags:
+      - Réservations
+      summary: Réserver vol(s) + hôtel + paiement (saga)
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          maxLength: 64
+          pattern: \S
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DemandeReservation"
+      responses:
+        "202":
+          description: "Résultat pas encore définitif : consulter Location"
+        "400":
+          $ref: "#/components/responses/RequeteInvalide"
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "409":
+          $ref: "#/components/responses/Conflit"
+        "422":
+          $ref: "#/components/responses/RegleMetier"
+        "503":
+          $ref: "#/components/responses/Indisponible"
+        "201":
+          description: Confirmée ; URI dans l'en-tête Location
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservation"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+  /api/v1/reservations/{id}:
+    get:
+      tags:
+      - Réservations
+      summary: Lire une réservation et son état
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Réservation trouvée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservation"
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+  /api/v1/reservations/{id}/annulations:
+    post:
+      tags:
+      - Réservations
+      summary: "Annuler le vol, l'hôtel ou tout"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DemandeAnnulation"
+      responses:
+        "202":
+          description: Remboursement ou libération repris automatiquement
+        "400":
+          $ref: "#/components/responses/RequeteInvalide"
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "409":
+          $ref: "#/components/responses/Conflit"
+        "200":
+          description: Annulation effectuée et remboursée
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservation"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+  /api/v1/vols/{numero}/{date}/annulation:
+    post:
+      tags:
+      - Partenaires
+      summary: "Vol annulé par la compagnie : rembourse les clients"
+      parameters:
+      - name: date
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/LocalDate"
+      - name: numero
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Nombre de réservations concernées
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  format: int32
+                  type: integer
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "409":
+          $ref: "#/components/responses/Conflit"
+        "503":
+          $ref: "#/components/responses/Indisponible"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+components:
+  schemas:
+    DemandeAnnulation:
+      required:
+      - element
+      type: object
+      properties:
+        element:
+          $ref: "#/components/schemas/Element"
+    DemandeReservation:
+      required:
+      - compte
+      - numeroVol
+      - dateVol
+      - chambreId
+      - dateArrivee
+      - dateDepart
+      type: object
+      properties:
+        compte:
+          maxLength: 30
+          pattern: \S
+          type: string
+        numeroVol:
+          pattern: "[A-Za-z0-9]{1,10}"
+          type: string
+        dateVol:
+          $ref: "#/components/schemas/LocalDate"
+        places:
+          format: int32
+          maximum: 9
+          minimum: 1
+          type: integer
+        chambreId:
+          format: int64
+          type: integer
+        dateArrivee:
+          $ref: "#/components/schemas/LocalDate"
+        dateDepart:
+          $ref: "#/components/schemas/LocalDate"
+        chambres:
+          format: int32
+          maximum: 5
+          minimum: 1
+          type: integer
+        numeroVolRetour:
+          pattern: "[A-Za-z0-9]{1,10}"
+          type: string
+        dateVolRetour:
+          $ref: "#/components/schemas/LocalDate"
+    Element:
+      enum:
+      - VOL
+      - HOTEL
+      - TOUT
+      type: string
+    LocalDate:
+      format: date
+      type: string
+      example: 2022-03-10
+    LocalDateTime:
+      format: date-time
+      type: string
+      example: 2022-03-10T12:15:50
+    Probleme:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          format: int32
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+    Reservation:
+      type: object
+      properties:
+        id:
+          type: string
+        compte:
+          type: string
+        numeroVol:
+          type: string
+        dateVol:
+          $ref: "#/components/schemas/LocalDate"
+        places:
+          format: int32
+          type: integer
+        numeroVolRetour:
+          type: string
+        dateVolRetour:
+          $ref: "#/components/schemas/LocalDate"
+        chambreId:
+          format: int64
+          type: integer
+        dateArrivee:
+          $ref: "#/components/schemas/LocalDate"
+        dateDepart:
+          $ref: "#/components/schemas/LocalDate"
+        chambres:
+          format: int32
+          type: integer
+        prixVol:
+          type: number
+        prixHotel:
+          type: number
+        statut:
+          $ref: "#/components/schemas/Statut"
+        annulerVol:
+          type: boolean
+        annulerHotel:
+          type: boolean
+        remboursementDemande:
+          type: number
+        montantRembourse:
+          type: number
+        motifEchec:
+          type: string
+        creeLe:
+          $ref: "#/components/schemas/LocalDateTime"
+        majLe:
+          $ref: "#/components/schemas/LocalDateTime"
+    Statut:
+      enum:
+      - EN_COURS
+      - CONFIRMEE
+      - PARTIELLEMENT_ANNULEE
+      - ANNULATION_EN_COURS
+      - ANNULEE
+      - ECHOUEE
+      type: string
+  responses:
+    Conflit:
+      description: "Conflit avec l'état actuel (stock, solde, historique)"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+    Indisponible:
+      description: "Service partenaire indisponible, opération compensée"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+    Introuvable:
+      description: Ressource introuvable
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+    RegleMetier:
+      description: "Règle métier non respectée (dates, capacité, trajet)"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+    RequeteInvalide:
+      description: Format invalide ou champ manquant
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+  securitySchemes:
+    SecurityScheme:
+      type: http
+      description: Authentication
+      scheme: basic

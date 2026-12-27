@@ -1,0 +1,254 @@
+---
+openapi: 3.0.3
+info:
+  title: Service Hôtel V2
+  version: 2.0.0
+tags:
+- name: Chambres
+- name: Réservations
+paths:
+  /api/v2/chambres:
+    get:
+      tags:
+      - Chambres
+      summary: Lister les chambres (filtres optionnels ?type=DOUBLE&disponible=true)
+      parameters:
+      - name: disponible
+        in: query
+        schema:
+          type: boolean
+      - name: type
+        in: query
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Chambre"
+    post:
+      tags:
+      - Chambres
+      summary: Créer une chambre (nombreDispo = nombreTotal)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Chambre"
+      responses:
+        "200":
+          description: OK
+  /api/v2/chambres/{id}:
+    get:
+      tags:
+      - Chambres
+      summary: Récupérer une chambre
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          format: int64
+          type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Chambre"
+    put:
+      tags:
+      - Chambres
+      summary: Modifier une chambre (409 si le stock total devient < chambres réservées)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          format: int64
+          type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Chambre"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Chambre"
+    delete:
+      tags:
+      - Chambres
+      summary: Supprimer une chambre (409 si elle a des réservations)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          format: int64
+          type: integer
+      responses:
+        "200":
+          description: OK
+  /api/v2/chambres/{id}/reservations:
+    get:
+      tags:
+      - Chambres
+      summary: "Sous-ressource : réservations d'une chambre"
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          format: int64
+          type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Reservation"
+  /api/v2/reservations:
+    get:
+      tags:
+      - Réservations
+      summary: Lister les réservations (filtre optionnel ?client=...)
+      parameters:
+      - name: client
+        in: query
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Reservation"
+    post:
+      tags:
+      - Réservations
+      summary: "Réserver des chambres (404 chambre inconnue, 409 stock insuffisant)"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReservationRequest"
+      responses:
+        "200":
+          description: OK
+  /api/v2/reservations/{id}:
+    get:
+      tags:
+      - Réservations
+      summary: Récupérer une réservation
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          format: int64
+          type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservation"
+    delete:
+      tags:
+      - Réservations
+      summary: Annuler une réservation (les chambres redeviennent disponibles)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          format: int64
+          type: integer
+      responses:
+        "200":
+          description: OK
+components:
+  schemas:
+    Chambre:
+      required:
+      - type
+      - prix
+      type: object
+      properties:
+        id:
+          format: int64
+          type: integer
+        type:
+          pattern: \S
+          type: string
+        capacite:
+          format: int32
+          minimum: 1
+          type: integer
+        prix:
+          format: double
+          minimum: 0
+          type: number
+        nombreTotal:
+          format: int32
+          minimum: 0
+          type: integer
+        nombreDispo:
+          format: int32
+          type: integer
+          readOnly: true
+    LocalDateTime:
+      format: date-time
+      type: string
+      example: 2022-03-10T12:15:50
+    Reservation:
+      type: object
+      properties:
+        id:
+          format: int64
+          type: integer
+        nombre:
+          format: int32
+          type: integer
+        client:
+          type: string
+        montant:
+          format: double
+          type: number
+        dateReservation:
+          $ref: "#/components/schemas/LocalDateTime"
+        chambreId:
+          format: int64
+          type: integer
+    ReservationRequest:
+      required:
+      - chambreId
+      - client
+      type: object
+      properties:
+        chambreId:
+          format: int64
+          type: integer
+        nombre:
+          format: int32
+          minimum: 1
+          type: integer
+        client:
+          pattern: \S
+          type: string
