@@ -10,6 +10,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
@@ -37,6 +38,7 @@ class FauxPartenaires {
 
     /** Appels reçus, sous la forme "service action". */
     final List<String> appels = new CopyOnWriteArrayList<>();
+    private final Set<String> annulations = ConcurrentHashMap.newKeySet();
     private final Map<String, Integer> refus = new ConcurrentHashMap<>();
     private final HttpServer serveur;
 
@@ -57,6 +59,7 @@ class FauxPartenaires {
 
     void reinitialiser() {
         appels.clear();
+        annulations.clear();
         refus.clear();
     }
 
@@ -72,12 +75,23 @@ class FauxPartenaires {
         return appels.stream().filter(action::equals).count();
     }
 
+    /**
+     * Réservations distinctes annulées. La reprise peut répéter un appel déjà en cours :
+     * la garantie porte sur l'effet, pas sur le nombre d'appels.
+     */
+    long annulees(String service) {
+        return annulations.stream().filter(chemin -> chemin.startsWith("/" + service + "/")).count();
+    }
+
     private void repondre(HttpExchange echange) throws IOException {
         String chemin = echange.getRequestURI().getPath();
         String corps = new String(echange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         String action = action(chemin);
         appels.add(action);
         Integer statut = refus.get(action);
+        if (statut == null && action.endsWith(" annuler")) {
+            annulations.add(chemin);
+        }
         String json = statut != null ? "{\"detail\":\"Refus simulé : " + action + "\"}" : succes(action, chemin, corps);
         byte[] octets = json.getBytes(StandardCharsets.UTF_8);
         echange.getResponseHeaders().add("Content-Type", "application/json");
