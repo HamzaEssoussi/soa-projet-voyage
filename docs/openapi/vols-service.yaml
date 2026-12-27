@@ -1,0 +1,434 @@
+---
+openapi: 3.0.3
+info:
+  title: Service Vols
+  description: "Vols datés, sièges et réservations."
+  version: 1.0.0
+tags:
+- name: Interne (orchestrateur)
+- name: Vols
+paths:
+  /api/v1/reservations/{reference}/annulation:
+    put:
+      tags:
+      - Interne (orchestrateur)
+      summary: "Compensation : libérer les sièges (idempotent)"
+      parameters:
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: "Annulée, ou référence bloquée si inconnue"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Reservation"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+  /api/v1/vols:
+    get:
+      tags:
+      - Vols
+      summary: "Lister les vols (paginé, filtre par date)"
+      parameters:
+      - name: date
+        in: query
+        schema:
+          $ref: "#/components/schemas/LocalDate"
+      - name: page
+        in: query
+        schema:
+          format: int32
+          default: 0
+          minimum: 0
+          type: integer
+      - name: size
+        in: query
+        schema:
+          format: int32
+          default: 20
+          maximum: 100
+          minimum: 1
+          type: integer
+      responses:
+        "200":
+          description: Page de vols ; total dans X-Total-Count
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Vol"
+        "400":
+          $ref: "#/components/responses/RequeteInvalide"
+    post:
+      tags:
+      - Vols
+      summary: Créer un vol
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Vol"
+      responses:
+        "400":
+          $ref: "#/components/responses/RequeteInvalide"
+        "409":
+          $ref: "#/components/responses/Conflit"
+        "422":
+          $ref: "#/components/responses/RegleMetier"
+        "201":
+          description: Créé ; URI dans l'en-tête Location
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Vol"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+  /api/v1/vols/{numero}/{date}:
+    get:
+      tags:
+      - Vols
+      summary: Lire un vol daté (renvoie son ETag)
+      parameters:
+      - name: date
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/LocalDate"
+      - name: numero
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: If-None-Match
+        in: header
+        schema:
+          type: string
+      responses:
+        "304":
+          description: "If-None-Match à jour : représentation inchangée"
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "200":
+          description: Vol trouvé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Vol"
+    put:
+      tags:
+      - Vols
+      summary: Remplacer un vol (If-Match obligatoire)
+      parameters:
+      - name: date
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/LocalDate"
+      - name: numero
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Modification"
+      responses:
+        "400":
+          $ref: "#/components/responses/RequeteInvalide"
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "409":
+          $ref: "#/components/responses/Conflit"
+        "412":
+          $ref: "#/components/responses/VersionPerimee"
+        "428":
+          $ref: "#/components/responses/VersionManquante"
+        "200":
+          description: Vol modifié ; nouvel ETag
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Vol"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+    delete:
+      tags:
+      - Vols
+      summary: Supprimer un vol sans historique
+      parameters:
+      - name: date
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/LocalDate"
+      - name: numero
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: Supprimé
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "409":
+          $ref: "#/components/responses/Conflit"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+  /api/v1/vols/{numero}/{date}/annulation:
+    put:
+      tags:
+      - Interne (orchestrateur)
+      summary: Annuler un vol pour tous (idempotent)
+      parameters:
+      - name: date
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/LocalDate"
+      - name: numero
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Vol annulé
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Vol"
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "409":
+          $ref: "#/components/responses/Conflit"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+  /api/v1/vols/{numero}/{date}/reservations/{reference}:
+    put:
+      tags:
+      - Interne (orchestrateur)
+      summary: Réserver des sièges (idempotent par référence)
+      parameters:
+      - name: date
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/LocalDate"
+      - name: numero
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: reference
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Demande"
+      responses:
+        "200":
+          description: "Réservation enregistrée, ou déjà connue"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Confirmation"
+        "400":
+          $ref: "#/components/responses/RequeteInvalide"
+        "404":
+          $ref: "#/components/responses/Introuvable"
+        "409":
+          $ref: "#/components/responses/Conflit"
+        "422":
+          $ref: "#/components/responses/RegleMetier"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      security:
+      - SecurityScheme: []
+components:
+  schemas:
+    Confirmation:
+      type: object
+      properties:
+        reference:
+          type: string
+        montant:
+          type: number
+        origine:
+          type: string
+        destination:
+          type: string
+    Demande:
+      type: object
+      properties:
+        places:
+          format: int32
+          minimum: 1
+          type: integer
+    LocalDate:
+      format: date
+      type: string
+      example: 2022-03-10
+    Modification:
+      required:
+      - origine
+      - destination
+      - prix
+      type: object
+      properties:
+        origine:
+          pattern: "[A-Z]{3}"
+          type: string
+        destination:
+          pattern: "[A-Z]{3}"
+          type: string
+        nombreSieges:
+          format: int32
+          minimum: 1
+          type: integer
+        prix:
+          minimum: 0
+          type: number
+    Probleme:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          format: int32
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+    Reservation:
+      type: object
+      properties:
+        reference:
+          type: string
+        numeroVol:
+          type: string
+        dateDepart:
+          $ref: "#/components/schemas/LocalDate"
+        places:
+          format: int32
+          type: integer
+        montant:
+          type: number
+        annulee:
+          type: boolean
+    Vol:
+      required:
+      - numero
+      - dateDepart
+      - origine
+      - destination
+      - prix
+      type: object
+      properties:
+        numero:
+          pattern: "[A-Za-z0-9]{1,10}"
+          type: string
+        dateDepart:
+          $ref: "#/components/schemas/LocalDate"
+        origine:
+          pattern: "[A-Z]{3}"
+          type: string
+        destination:
+          pattern: "[A-Z]{3}"
+          type: string
+        nombreSieges:
+          format: int32
+          minimum: 1
+          type: integer
+        nombreSiegesDispo:
+          format: int32
+          type: integer
+          readOnly: true
+        prix:
+          minimum: 0
+          type: number
+        annule:
+          type: boolean
+          readOnly: true
+  responses:
+    Conflit:
+      description: "Conflit avec l'état actuel (stock, solde, historique)"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+    Introuvable:
+      description: Ressource introuvable
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+    RegleMetier:
+      description: "Règle métier non respectée (dates, capacité, trajet)"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+    RequeteInvalide:
+      description: Format invalide ou champ manquant
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+    VersionManquante:
+      description: En-tête If-Match absent
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+    VersionPerimee:
+      description: "ETag périmé : relire la ressource"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Probleme"
+  securitySchemes:
+    SecurityScheme:
+      type: http
+      description: Authentication
+      scheme: basic

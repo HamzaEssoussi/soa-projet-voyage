@@ -1,28 +1,58 @@
 # Projet SOA : réservation de voyage
 
-Un orchestrateur compose trois services REST : vols, hôtel (version 1) et paiement.
-Chaque service possède sa propre base PostgreSQL.
+[![CI](https://github.com/HamzaEssoussi/soa-projet-voyage/actions/workflows/ci.yml/badge.svg)](https://github.com/HamzaEssoussi/soa-projet-voyage/actions/workflows/ci.yml)
+
+Un orchestrateur compose trois services REST indépendants (vols, hôtel, paiement) pour réserver un voyage complet.
+Si une étape échoue, les précédentes sont compensées : tout est réservé et payé, ou rien ne l'est.
+
+**Groupe** : Hamza Essoussi, Mohamed Aziz Ncir, Yacine Boujelbene, Souhail Mbarki
+
+![Réservation confirmée dans l'application de démonstration](docs/images/reservation-confirmee.png)
+
+## Documentation
+
+| Document | Contenu |
+|---|---|
+| [Mise en marche](docs/installation.md) | prérequis, lancement, vérification, démonstration de panne, dépannage |
+| [API des microservices](docs/api.md) | contrats OpenAPI, URI, bonnes pratiques, patterns, codes HTTP |
+| [Orchestrateur et saga](docs/saga.md) | orchestration, compensation, tolérance aux pannes, garanties, convergence |
+| [Architecture](docs/architecture.md) | vue d'ensemble, couches, modèles de données, choix techniques |
+| [Preuves](docs/preuves.md) | captures, scénarios exécutés, logs, tests |
+| [Comparaison des deux services hôtel](hotel-service-v2/README.md) | deux conceptions REST de la même fonction |
+
+## Services
 
 | Service | Port | Base | Rôle |
 |---|---|---|---|
-| orchestrateur | 8080 | orchestrateur_db | Réservation complète, annulation, remboursement |
-| paiement-service | 8081 | paiement_db | Comptes, débits, remboursements |
-| hotel-service | 8082 | hotel_db | Chambres et réservations par dates |
-| vols-service | 8083 | vols_db | Vols datés et réservations |
+| [orchestrateur](orchestrateur/README.md) | 8080 | orchestrateur_db | Réservation complète, annulation, remboursement |
+| [paiement-service](paiement-service/README.md) | 8081 | paiement_db | Comptes, débits, remboursements |
+| [hotel-service](hotel-service/README.md) | 8082 | hotel_db | Chambres et réservations par dates |
+| [vols-service](vols-service/README.md) | 8083 | vols_db | Vols datés et réservations |
 | front | 3000 | | Application React de démonstration |
-| hotel-service-v2 | 8084 | hotel_v2_db | Ancienne version non protégée, lancée avec `--profile v2` |
+| [hotel-service-v2](hotel-service-v2/README.md) | 8084 | hotel_v2_db | Seconde implémentation, lancée avec `--profile v2` |
+
+```mermaid
+flowchart LR
+    client([Client]) -->|POST /reservations| orch[orchestrateur]
+    orch -->|1. réserver| vols[vols-service]
+    orch -->|2. réserver| hotel[hotel-service]
+    orch -->|3. débiter| paie[paiement-service]
+    orch -.->|en cas d'échec : annuler, rembourser| vols & hotel & paie
+    vols --> dv[(vols_db)]
+    hotel --> dh[(hotel_db)]
+    paie --> dp[(paiement_db)]
+    orch --> do[(orchestrateur_db)]
+```
 
 ## Lancer
 
 ```bash
 cp .env.example .env
-docker compose down -v          # recommandé : repart avec des dates de démonstration fraîches
-docker compose up --build
+docker compose up -d --build --wait
 ```
 
-Front : http://localhost:3000. Swagger : http://localhost:8080/q/swagger-ui (et 8081 à 8083, bouton *Authorize*).
-Santé : /q/health. Tests : `mvn test` dans chaque dossier (Docker doit tourner).
-Front en développement : `cd front && npm install && npm run dev`.
+Application : <http://localhost:3000>. Swagger : <http://localhost:8080/q/swagger-ui> (et 8081 à 8083, bouton *Authorize*).
+Vérification automatique des scénarios : `bash scripts/scenarios.sh`. Détails : [mise en marche](docs/installation.md).
 
 Données : TU714 (TUN→CDG) dans 30 et 37 jours, retour TU715 dans 35 et 42 jours, AF342 (CDG→TUN)
 dans 4 jours, TU999 (TUN→IST, un seul siège). Chambres : 1 simple, 2 double, 3 suite.
@@ -73,32 +103,9 @@ curl -i -u admin:admin-pass -X PUT localhost:8082/api/v1/chambres/1 -H "Content-
 Sans `If-Match` : 428. ETag périmé : 412. `GET` avec `If-None-Match` à jour : 304.
 Listes paginées : `?page=0&size=20` (maximum 100), total dans l'en-tête `X-Total-Count`.
 
-## Fonctionnement de l'orchestrateur
-
-1. Vérifier les dates, puis enregistrer la réservation (`EN_COURS`).
-2. Réserver le vol aller (puis retour), puis l'hôtel, puis débiter le compte.
-3. En cas d'échec : rembourser, libérer la chambre, libérer le siège.
-4. Si une compensation échoue, l'état reste `ANNULATION_EN_COURS` et une tâche la reprend
-   toutes les 15 secondes. Une réservation `EN_COURS` abandonnée depuis 2 minutes est annulée.
-
-États : `EN_COURS`, `CONFIRMEE`, `PARTIELLEMENT_ANNULEE`, `ANNULATION_EN_COURS`, `ANNULEE`, `ECHOUEE`.
-
-Réponses de `POST /api/v1/reservations` :
-
-| Statut | Sens |
-|---|---|
-| 201 | Confirmée |
-| 202 | Résultat pas encore définitif, consulter l'URI `Location` |
-| 400 | Format invalide ou `Idempotency-Key` absente |
-| 401 / 403 | Non authentifié / compte d'un autre client ou rôle insuffisant |
-| 404 | Vol, chambre ou compte inconnu |
-| 409 | Plus de place, plus de chambre, solde insuffisant, vol annulé |
-| 422 | Règle de date, de trajet retour ou de capacité non respectée, clé réutilisée |
-| 503 | Service indisponible, réservation abandonnée et compensée |
-
 ## Règles métier
 
-Les seuils et taux ci-dessous sont des choix à valider avec l'enseignant
+Les seuils et taux ci-dessous sont des choix du groupe
 (annulation : `orchestrateur/src/main/resources/application.properties`).
 
 | Règle | Refus |
@@ -122,37 +129,20 @@ Remboursement d'une annulation demandée par le client, calculé séparément po
 Quand la compagnie annule un vol, la chambre reste réservée ; le client peut l'annuler
 selon le barème.
 
-## API des services
+## Structure du dépôt
 
-| Service | Méthode et URI |
-|---|---|
-| vols | `GET /api/v1/vols?date=&page=&size=`, `GET, PUT, DELETE /api/v1/vols/{numero}/{date}`, `POST /api/v1/vols` |
-| vols (interne) | `PUT /api/v1/vols/{numero}/{date}/reservations/{ref}`, `PUT /api/v1/reservations/{ref}/annulation`, `PUT /api/v1/vols/{numero}/{date}/annulation` |
-| hôtel | `GET, POST /api/v1/chambres`, `GET, PUT, DELETE /api/v1/chambres/{id}`, `GET /api/v1/chambres/{id}/disponibilite` |
-| hôtel (interne) | `PUT /api/v1/chambres/{id}/reservations/{ref}`, `PUT /api/v1/reservations/{ref}/annulation`, `PUT /api/v1/chambres/{id}/retrait` |
-| paiement | `GET, POST /api/v1/comptes`, `GET, PUT, DELETE /api/v1/comptes/{numero}` |
-| paiement (interne) | `GET, PUT /api/v1/paiements/{ref}`, `PUT /api/v1/paiements/{ref}/remboursement` |
-| orchestrateur | `GET, POST /api/v1/reservations`, `GET /api/v1/reservations/{id}`, `POST /api/v1/reservations/{id}/annulations`, `POST /api/v1/vols/{numero}/{date}/annulation`, `POST /api/v1/chambres/{id}/retrait` |
-
-## Bonnes pratiques appliquées
-
-- **Couches séparées** : ressource REST, service métier, entité.
-- **Contrat**  : ressources nommées, version `/api/v1`, OpenAPI généré.
-- **DTO et validation**: les demandes de réservation sont des records validés ;
-  les montants sont calculés par les services, jamais fournis par le client de l'orchestrateur.
-- **Erreurs** : format Problem Details (`application/problem+json`), sans détail interne.
-- **Historique conservé** : une annulation change un état, elle n'efface rien.
-- **Idempotence**  : `Idempotency-Key` sur l'orchestrateur ; entre services, des `PUT`
-  identifiés par la référence de réservation. Une annulation reçue avant la réservation bloque
-  la référence. Le remboursement indique un total cumulé, donc jamais de double crédit.
-- **Résilience** : délais de connexion et de lecture, retry avec jitter limité aux
-  pannes, circuit breaker, bulkhead. Un résultat incertain n'est jamais annoncé comme un succès.
-- **Saga orchestrée avec compensation** : pas de transaction distribuée, aucun verrou de base
-  conservé pendant un appel réseau, état enregistré à chaque étape.
-- **Données** : une base par service, schéma versionné (Flyway), contraintes `CHECK`,
-  verrous pour la dernière place et le solde, `BigDecimal` pour l'argent, `LocalDate` pour les dates.
-- **Diagnostic**  : `X-Correlation-ID` propagé et présent dans les logs.
-- **Configuration**: URL et mots de passe par variables d'environnement.
+```
+orchestrateur/        saga : réservation, compensation, reprise
+paiement-service/     comptes et paiements
+hotel-service/        chambres et réservations par dates
+hotel-service-v2/     seconde implémentation du service hôtel
+vols-service/         vols et réservations de sièges
+front/                application React de démonstration
+infra/                création des bases
+scripts/              scénarios de démonstration, export OpenAPI
+docs/                 documentation, contrats OpenAPI, captures
+.github/workflows/    intégration continue
+```
 
 ## Limites connues
 
