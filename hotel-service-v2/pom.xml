@@ -72,6 +72,8 @@
         <configuration>
           <systemPropertyVariables>
             <java.util.logging.manager>org.jboss.logmanager.LogManager</java.util.logging.manager>
+            <!-- Docker 29+ refuse la version d'API par défaut de Testcontainers -->
+            <api.version>1.44</api.version>
             <maven.home>${maven.home}</maven.home>
           </systemPropertyVariables>
         </configuration>
